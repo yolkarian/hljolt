@@ -16,7 +16,11 @@ class Layers {
 	/** Mask selecting every layer (for `World.raycast`). **/
 	public static inline var ALL = -1;
 
-	/** Mask with only `layer` set. **/
+	/**
+		Mask with only `layer` set.
+		@param layer Object layer index (0..31).
+		@return Bit mask `1 << layer`.
+	**/
 	public static inline function mask(layer:Int):Int {
 		return 1 << layer;
 	}

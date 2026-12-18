@@ -4,7 +4,7 @@
 // Built with -DHLJOLT_GPU=ON. Without it every primitive still exists (HashLink resolves all natives a
 // program references when it loads) and raises an error, gpu_supported() returns false.
 //
-// Interop model (shared device, see README "GPU interop"):
+// Interop model (shared device, see docs/gpu.md):
 //  * Jolt records its compute work on its own command buffer and submits it to queue 0 of the queue
 //    family the renderer uses, i.e. the renderer's own VkQueue. Submission order on that queue orders
 //    Jolt's work against the renderer's frames.

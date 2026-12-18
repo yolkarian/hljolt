@@ -6,22 +6,31 @@ package jolt;
 **/
 @:structInit
 class BodySettings {
+	/** Motion type (`Static`, `Kinematic` or `Dynamic`; default `Dynamic`). **/
 	public var motion:MotionType = Dynamic;
 
 	/** Object layer; -1 picks `Layers.STATIC` for static bodies and `Layers.MOVING` otherwise. **/
 	public var layer:Int = -1;
 
+	/** X coordinate of the initial position (m). **/
 	public var x:Float = 0;
+	/** Y coordinate of the initial position (m). **/
 	public var y:Float = 0;
+	/** Z coordinate of the initial position (m). **/
 	public var z:Float = 0;
 
-	/** Rotation quaternion (normalized natively). **/
+	/** X component of the initial rotation quaternion (normalized natively). **/
 	public var qx:Float = 0;
+	/** Y component of the initial rotation quaternion (normalized natively). **/
 	public var qy:Float = 0;
+	/** Z component of the initial rotation quaternion (normalized natively). **/
 	public var qz:Float = 0;
+	/** W component of the initial rotation quaternion (normalized natively). **/
 	public var qw:Float = 1;
 
+	/** Friction coefficient (dimensionless, usually 0..1). **/
 	public var friction:Float = 0.2;
+	/** Restitution (bounciness: 0 = inelastic, 1 = fully elastic). **/
 	public var restitution:Float = 0;
 
 	/** Mass in kg; 0 = computed from the shape density. Inertia is scaled to match. **/
@@ -29,6 +38,7 @@ class BodySettings {
 
 	/** Velocity damping (dv/dt = -c v), Jolt default 0.05. **/
 	public var linearDamping:Float = 0.05;
+	/** Angular velocity damping (dw/dt = -c w), Jolt default 0.05. **/
 	public var angularDamping:Float = 0.05;
 
 	/** Multiplier for the world gravity (0 = floats). **/
@@ -44,6 +54,7 @@ class BodySettings {
 	/** Report contact begin/end events of this body through `World.drainContacts`. **/
 	public var reportContacts:Bool = false;
 
+	/** Whether the body may go to sleep when it comes to rest. **/
 	public var allowSleeping:Bool = true;
 
 	/** Activate the body when it is added (ignored for static bodies). **/

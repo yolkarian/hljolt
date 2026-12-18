@@ -19,13 +19,17 @@ class WorldSettings {
 	/** Number of object layers (1..32). Layer 0 is the static layer, see `Layers`. **/
 	public var numLayers:Int = 2;
 
+	/** X component of world gravity (m/s^2). **/
 	public var gravityX:Float = 0;
+	/** Y component of world gravity (m/s^2). **/
 	public var gravityY:Float = 0;
+	/** Z component of world gravity (m/s^2); default -9.81 for a Z-up world. **/
 	public var gravityZ:Float = -9.81;
 
 	/**
 		Size of the per-world temporary allocator used during `step` and character updates.
-		0 = derived from `maxBodies` (about 2 KB per body + 8 MB). Jolt aborts the process when it runs out.
+		0 = derived from `maxBodies` (about 2 KB per body + 8 MB). If the block is exhausted, allocations
+		fall back to the heap (slower) and one warning is printed per world.
 	**/
 	public var tempAllocatorBytes:Int = 0;
 }

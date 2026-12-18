@@ -15,31 +15,46 @@ class ContactEvent {
 	/** True when the bodies started touching, false when they stopped. **/
 	public var begin:Bool = false;
 
-	/** Native body ids, `body1 < body2` (unsigned). See `World.getBody`. **/
+	/** Native body id of the first body; `body1 < body2` (unsigned). See `World.getBody`. **/
 	public var body1:Int = -1;
+	/** Native body id of the second body; `body1 < body2` (unsigned). See `World.getBody`. **/
 	public var body2:Int = -1;
 
-	/** Begin only: world-space contact point (one of the touching sub-shape pairs). **/
+	/** Begin only: X coordinate of a world-space contact point (m). **/
 	public var x:Float = 0;
+	/** Begin only: Y coordinate of a world-space contact point (m). **/
 	public var y:Float = 0;
+	/** Begin only: Z coordinate of a world-space contact point (m). **/
 	public var z:Float = 0;
 
-	/** Begin only: contact normal pointing from body1 towards body2. **/
+	/** Begin only: X component of the contact normal pointing from body1 towards body2. **/
 	public var nx:Float = 0;
+	/** Begin only: Y component of the contact normal pointing from body1 towards body2. **/
 	public var ny:Float = 0;
+	/** Begin only: Z component of the contact normal pointing from body1 towards body2. **/
 	public var nz:Float = 0;
 
 	/** Begin only: speed (m/s) at which the bodies approached along the normal, e.g. for impact sounds. **/
 	public var speed:Float = 0;
 
+	/** Creates an empty event (filled by `World.drainContacts`). **/
 	public function new() {}
 
-	/** True when `id` is one of the two bodies. **/
+	/**
+		True when `id` is one of the two bodies.
+		@param id Native body id to test.
+		@return True when `id` is `body1` or `body2`.
+	**/
 	public inline function involves(id:Int):Bool {
 		return body1 == id || body2 == id;
 	}
 
-	/** The body paired with `id` (which must be one of the two). **/
+	/**
+		The body paired with `id` (which must be one of the two).
+		@param id Native body id; must be `body1` or `body2`.
+		@return The other body's native id.
+		@see `World.getBody`
+	**/
 	public inline function other(id:Int):Int {
 		return body1 == id ? body2 : body1;
 	}
@@ -58,6 +73,7 @@ class ContactEvent {
 		speed = b.getF32(pos + 36);
 	}
 
+	/** Returns a human-readable summary of the event. **/
 	public function toString():String {
 		return begin ? 'ContactEvent(begin $body1-$body2 at ($x, $y, $z) n=($nx, $ny, $nz) speed=$speed)' : 'ContactEvent(end $body1-$body2)';
 	}

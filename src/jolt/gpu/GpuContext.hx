@@ -17,6 +17,7 @@ import jolt.Native;
 	Needs `jolt.hdll` built with `-DHLJOLT_GPU=ON` (see `supported`).
 **/
 class GpuContext {
+	/** Native handle; native calls throw once the context is disposed. **/
 	public var handle(default, null):GpuHandle;
 
 	var hairs:Array<Hair> = [];
@@ -35,13 +36,25 @@ class GpuContext {
 	/**
 		Compute system on an existing Vulkan device. Jolt submits to queue 0 of `queueFamily`, which must
 		be the renderer's queue, and needs the `scalarBlockLayout` device feature (Vulkan 1.2).
+		@param instance The renderer's `VkInstance`.
+		@param physicalDevice The renderer's `VkPhysicalDevice`.
+		@param getInstanceProcAddr The Vulkan loader's `vkGetInstanceProcAddr`.
+		@param getDeviceProcAddr The Vulkan loader's `vkGetDeviceProcAddr`.
+		@param device The renderer's `VkDevice`.
+		@param queueFamily Queue family index whose queue 0 Jolt submits to.
+		@return The new compute context.
+		@throws String when `jolt.hdll` was built without GPU support, a Vulkan handle is null, `queueFamily` is negative, or the Vulkan compute system or its queue cannot be initialized.
 	**/
 	public static function createShared(instance:VkInstance, physicalDevice:VkPhysicalDevice, getInstanceProcAddr:VkProc, getDeviceProcAddr:VkProc, device:VkDevice,
 			queueFamily:Int):GpuContext {
 		return new GpuContext(Native.gpuCreateShared(instance, physicalDevice, getInstanceProcAddr, getDeviceProcAddr, device, queueFamily));
 	}
 
-	/** Compute system with its own Vulkan instance and device. **/
+	/**
+		Compute system with its own Vulkan instance and device.
+		@return The new compute context.
+		@throws String when `jolt.hdll` was built without GPU support or the Vulkan compute system cannot be initialized.
+	**/
 	public static function createStandalone():GpuContext {
 		return new GpuContext(Native.gpuCreateStandalone());
 	}
@@ -49,12 +62,16 @@ class GpuContext {
 	/**
 		Submits the work recorded since the last call (e.g. `Hair.update`) without waiting for it. Results
 		are ready for commands the renderer submits afterwards to the same queue.
+		@throws String when the context was disposed or `jolt.hdll` was built without GPU support.
 	**/
 	public inline function execute():Void {
 		Native.gpuExecute(handle);
 	}
 
-	/** Blocks until the submitted work finished on the GPU. **/
+	/**
+		Blocks until the submitted work finished on the GPU.
+		@throws String when the context was disposed or `jolt.hdll` was built without GPU support.
+	**/
 	public inline function wait():Void {
 		Native.gpuWait(handle);
 	}

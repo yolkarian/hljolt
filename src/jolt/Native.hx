@@ -19,15 +19,16 @@ typedef GpuHandle = hl.Abstract<"jolt_gpu">;
 /** Opaque native GPU hair (`jolt_hair` in `jolt.hdll`). **/
 typedef HairHandle = hl.Abstract<"jolt_hair">;
 
-/**
-	Vulkan handles, the same HashLink types as hlvk's `vk.Vk.Instance`, `PhysicalDevice`, `Device`,
-	`Proc` and `NativeBuffer` (a raw `VkBuffer`), so values pass between both libraries unchanged.
-**/
+/** Opaque `VkInstance`; the same HashLink type as hlvk's `vk.Vk.Instance`, so values pass between both libraries unchanged. **/
 typedef VkInstance = hl.Abstract<"vk_instance">;
 
+/** Opaque `VkPhysicalDevice`; the same HashLink type as hlvk's `vk.Vk.PhysicalDevice`. **/
 typedef VkPhysicalDevice = hl.Abstract<"vk_physical_device">;
+/** Opaque `VkDevice`; the same HashLink type as hlvk's `vk.Vk.Device`. **/
 typedef VkDevice = hl.Abstract<"vk_device">;
+/** Opaque Vulkan loader function pointer; the same HashLink type as hlvk's `vk.Vk.Proc`. **/
 typedef VkProc = hl.Abstract<"vk_proc">;
+/** Opaque raw `VkBuffer`; the same HashLink type as hlvk's `vk.Vk.NativeBuffer`. **/
 typedef VkNativeBuffer = hl.Abstract<"vk_native_buffer">;
 
 /**

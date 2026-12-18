@@ -1,0 +1,7 @@
+# GitHub Pages site for the guides in this folder (built by .github/workflows/pages.yml).
+# The dox API reference is generated into api/ by the same workflow.
+title: hljolt
+description: Jolt Physics for HashLink and Heaps
+theme: jekyll-theme-cayman
+exclude:
+  - api.hxml

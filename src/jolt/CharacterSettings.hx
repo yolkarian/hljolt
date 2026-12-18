@@ -3,14 +3,17 @@ package jolt;
 /** Creation settings for `new Character(world, settings)`; every field is optional. **/
 @:structInit
 class CharacterSettings {
-	/** Initial position of the capsule bottom (feet). **/
+	/** X coordinate of the initial position of the capsule bottom (feet) (m). **/
 	public var x:Float = 0;
+	/** Y coordinate of the initial position of the capsule bottom (feet) (m). **/
 	public var y:Float = 0;
+	/** Z coordinate of the initial position of the capsule bottom (feet) (m). **/
 	public var z:Float = 0;
 
+	/** Capsule radius (m). **/
 	public var radius:Float = 0.3;
 
-	/** Total capsule height including both caps. **/
+	/** Total capsule height including both caps (m). **/
 	public var height:Float = 1.7;
 
 	/** Steepest walkable slope in degrees. **/
@@ -19,10 +22,10 @@ class CharacterSettings {
 	/** Maximum force (N) the character applies when pushing dynamic bodies. **/
 	public var maxStrength:Float = 100;
 
-	/** Distance kept between the capsule and the world. **/
+	/** Distance kept between the capsule and the world (m). **/
 	public var padding:Float = 0.02;
 
-	/** Contacts closer than this are detected ahead of time. **/
+	/** Contacts closer than this are detected ahead of time (m). **/
 	public var predictiveContactDistance:Float = 0.1;
 
 	/** Object layer used to filter what the character collides with. **/
@@ -36,9 +39,9 @@ class CharacterSettings {
 	**/
 	public var innerBodyLayer:Int = -1;
 
-	/** Maximum stair height climbed automatically (0 disables stair walking). **/
+	/** Maximum stair height climbed automatically (m; 0 disables stair walking). **/
 	public var stepUp:Float = 0.3;
 
-	/** Maximum distance the character snaps down to stay on the floor (0 disables). **/
+	/** Maximum distance the character snaps down to stay on the floor (m; 0 disables). **/
 	public var stickToFloor:Float = 0.3;
 }

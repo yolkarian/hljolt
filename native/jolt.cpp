@@ -1,6 +1,6 @@
 // jolt.cpp - HashLink native module (jolt.hdll) wrapping Jolt Physics 5.7.
 //
-// Rules this file follows (see README "Threading and GC"):
+// Rules this file follows (see docs/memory-and-threading.md):
 //  * GC finalizers only free native memory; they never call back into HL. Handles are GC finalizer
 //    memory, which the GC does not scan (see hljolt.h).
 //  * world_destroy() is the explicit, deterministic way to free a world; the finalizer is a safety net.

@@ -1,0 +1,12 @@
+# XML for the API reference (dox), run from the repository root; see docs/api-reference.md.
+# Needs the Heaps libraries for jolt.heaps: haxelib heaps, hlsdl and hlvk.
+-cp src
+-lib heaps
+-lib hlsdl
+-lib hlvk
+-D hlvk
+-D doc-gen
+--macro include('jolt')
+-xml build/api/hl.xml
+-hl build/api/unused.hl
+--no-output

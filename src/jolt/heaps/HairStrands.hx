@@ -13,16 +13,26 @@ import jolt.gpu.Hair;
 	Once the hair is destroyed the object draws nothing (remove it from the scene).
 **/
 class HairStrands extends h3d.scene.Mesh {
+	/** The hair whose strands are drawn. **/
 	public var hair(default, null):Hair;
 
 	/** Jolt's render position buffer seen as an `h3d.Buffer` (owned by the hair, disposed with it). **/
 	public var positions(default, null):GpuBufferView;
 
+	/** The shader that expands each segment into a camera-facing ribbon. **/
 	public var strandShader(default, null):StrandShader;
 
 	/** Ribbon half width in meters. **/
 	public var width(get, set):Float;
 
+	/**
+		Creates a mesh drawing `hair`'s strands as ribbons.
+		@param hair Hair whose render positions are read.
+		@param width Ribbon half width in meters (default 0.003).
+		@param bounds Optional bounds of the object; without them the strands are never culled.
+		@param parent Optional parent object.
+		@throws String when `hair.renderPositions` was already released.
+	**/
 	public function new(hair:Hair, width = 0.003, ?bounds:h3d.col.Bounds, ?parent:h3d.scene.Object) {
 		this.hair = hair;
 		super(new StrandPrimitive(hair.strandCounts, bounds), null, parent);
@@ -43,7 +53,11 @@ class HairStrands extends h3d.scene.Mesh {
 		return strandShader.width = v;
 	}
 
-	/** Call after the `GpuContext.execute()` that ran this hair's `update`. **/
+	/**
+		Call after the `GpuContext.execute()` that ran this hair's `update`.
+		@throws String when the hair's render positions were released (the hair was destroyed).
+		@see `GpuInterop.markWritten`
+	**/
 	public function onSimulated():Void {
 		GpuInterop.markWritten(positions);
 		syncTransform();
@@ -57,18 +71,26 @@ class HairStrands extends h3d.scene.Mesh {
 	}
 
 	// a destroyed hair's buffer is freed: never draw with it (the storage slot would keep the dead binding)
+	/** Draws the ribbons unless the hair was destroyed (a destroyed hair draws nothing). **/
 	override function emit(ctx:h3d.scene.RenderContext):Void {
 		if (hair.alive)
 			super.emit(ctx);
 	}
 }
 
-/** Segment quads: position = (index of the segment's first vertex, end 0/1, side -1/+1). **/
+/**
+	Segment quads: position = (index of the segment's first vertex, end 0/1, side -1/+1).
+**/
 class StrandPrimitive extends h3d.prim.Primitive {
 	var counts:Array<Int>;
 	var segments:Int;
 	var bounds:h3d.col.Bounds;
 
+	/**
+		Builds the static segment-quad geometry for the given strands.
+		@param strandCounts Vertex count of each strand (each strand contributes `count - 1` segments).
+		@param bounds Optional bounds of the primitive; without them the bounds span [-1e6, 1e6] on every axis so the strands are never culled.
+	**/
 	public function new(strandCounts:Array<Int>, ?bounds:h3d.col.Bounds) {
 		counts = strandCounts;
 		segments = 0;
@@ -77,14 +99,26 @@ class StrandPrimitive extends h3d.prim.Primitive {
 		this.bounds = bounds;
 	}
 
+	/**
+		Triangle count of the segment quads.
+		@return Two triangles per strand segment (`segments * 2`).
+	**/
 	override function triCount():Int {
 		return segments * 2;
 	}
 
+	/**
+		Vertex count of the segment quads.
+		@return Four vertices (one quad) per strand segment (`segments * 4`).
+	**/
 	override function vertexCount():Int {
 		return segments * 4;
 	}
 
+	/**
+		Returns the explicit bounds, or a huge box when none were given (the strands move on the GPU).
+		@return Bounds of the primitive.
+	**/
 	override function getBounds():h3d.col.Bounds {
 		if (bounds == null) {
 			// the strands move on the GPU: without explicit bounds never cull them
@@ -95,6 +129,10 @@ class StrandPrimitive extends h3d.prim.Primitive {
 		return bounds;
 	}
 
+	/**
+		Uploads the segment-quad vertex and index buffers to Heaps (32-bit indices when there are more than 65536 vertices).
+		@param engine Heaps engine to allocate the buffers on.
+	**/
 	override function alloc(engine:h3d.Engine):Void {
 		dispose();
 		var v = new hxd.FloatBuffer(segments * 4 * 6);
@@ -137,7 +175,12 @@ class StrandPrimitive extends h3d.prim.Primitive {
 	}
 }
 
-/** Builds each ribbon vertex from two positions of a `StorageBuffer<Float>` (xyz per vertex). **/
+/**
+	Builds each ribbon vertex from two positions of a `StorageBuffer<Float>` (xyz per vertex).
+
+	Shader parameters: `positions` is the `StorageBuffer<Float>` holding the render positions (xyz per
+	vertex, assigned from `HairStrands.positions`), `width` is the ribbon half width in meters.
+**/
 class StrandShader extends hxsl.Shader {
 	static var SRC = {
 		@input var input:{
@@ -153,8 +196,8 @@ class StrandShader extends hxsl.Shader {
 		};
 		var relativePosition:Vec3;
 		var transformedNormal:Vec3;
-		@param var positions:StorageBuffer<Float>;
-		@param var width:Float;
+		@param @doc("Render positions as a StorageBuffer<Float> (xyz per vertex, hair space).") var positions:StorageBuffer<Float>;
+		@param @doc("Ribbon half width in meters.") var width:Float;
 		function vertex() {
 			var i = int(input.position.x) * 3;
 			var a = vec3(positions[i], positions[i + 1], positions[i + 2]);

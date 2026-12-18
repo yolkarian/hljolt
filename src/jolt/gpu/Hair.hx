@@ -13,11 +13,14 @@ import jolt.Native;
 	the CPU for tests and debugging only.
 
 	A hair is not freed by the garbage collector: its context keeps it until `destroy()` or
-	`GpuContext.dispose()`.
+	`GpuContext.dispose()`. Native calls throw once the hair or its context was destroyed.
 **/
 class Hair {
+	/** The GPU compute context the hair runs on. **/
 	public var gpu(default, null):GpuContext;
+	/** The world whose bodies the strands collide with. **/
 	public var world(default, null):World;
+	/** Native handle. **/
 	public var handle(default, null):HairHandle;
 
 	/** Vertices per strand, as given at creation. **/
@@ -32,10 +35,13 @@ class Hair {
 	/** False after `destroy()` or the context's `dispose()`. **/
 	public var alive(default, null) = true;
 
-	/** Current hair transform (see `setTransform`). **/
+	/** X coordinate of the hair's world-space position (m), see `setTransform`. **/
 	public var x(default, null):Float;
+	/** Y coordinate of the hair's world-space position (m), see `setTransform`. **/
 	public var y(default, null):Float;
+	/** Z coordinate of the hair's world-space position (m), see `setTransform`. **/
 	public var z(default, null):Float;
+	/** Rotation of the hair space, see `setTransform`. **/
 	public var rotation(default, null):Quat;
 
 	var transformBuf:hl.Bytes;
@@ -43,6 +49,12 @@ class Hair {
 	/**
 		`vertices` holds Float32 x, y, z per vertex in hair space, strand after strand; `strandCounts` the
 		number of vertices of each strand (at least 2, the first one is the root).
+		@param gpu GPU compute context to simulate the hair on.
+		@param world World whose bodies the strands collide with.
+		@param vertices Float32 x, y, z per vertex in hair space, strand after strand.
+		@param strandCounts Vertex count of each strand (at least 2 each; the first vertex is the root).
+		@param settings Simulation settings (defaults used when omitted).
+		@throws String when `jolt.hdll` was built without GPU support, `gpu` was disposed, `world` was destroyed, `settings.layer` is out of range, `strandCounts` is empty, a strand has fewer than 2 vertices, or the hair compute shaders cannot be created.
 	**/
 	public function new(gpu:GpuContext, world:World, vertices:hl.Bytes, strandCounts:Array<Int>, ?settings:HairSettings) {
 		var s:HairSettings = settings == null ? {} : settings;
@@ -78,7 +90,16 @@ class Hair {
 		return len > 0 ? new Quat(x / len, y / len, z / len, w / len) : new Quat();
 	}
 
-	/** `new Hair` from a flat `[x0, y0, z0, x1, ...]` array. **/
+	/**
+		`new Hair` from a flat `[x0, y0, z0, x1, ...]` array.
+		@param gpu GPU compute context to simulate the hair on.
+		@param world World whose bodies the strands collide with.
+		@param vertices Flat `[x0, y0, z0, x1, ...]` vertex coordinate array in hair space (m); its length must equal 3 times the sum of `strandCounts`.
+		@param strandCounts Vertex count of each strand (at least 2 each).
+		@param settings Simulation settings (defaults used when omitted).
+		@return The new hair.
+		@throws String when `vertices.length` does not match the total vertex count in `strandCounts`, or the same conditions as `new Hair` (GPU support missing, disposed context, destroyed world, invalid layer or strand counts, shader creation failure).
+	**/
 	public static function fromArray(gpu:GpuContext, world:World, vertices:Array<Float>, strandCounts:Array<Int>, ?settings:HairSettings):Hair {
 		var total = 0;
 		for (c in strandCounts)
@@ -91,7 +112,14 @@ class Hair {
 		return new Hair(gpu, world, b, strandCounts, settings);
 	}
 
-	/** Moves the hair space (the roots follow; the strands are simulated towards the new place). **/
+	/**
+		Moves the hair space (the roots follow; the strands are simulated towards the new place).
+		@param x World-space X coordinate of the hair (m).
+		@param y World-space Y coordinate of the hair (m).
+		@param z World-space Z coordinate of the hair (m).
+		@param rotation Optional new rotation (kept unchanged if null; normalized natively).
+		@throws String when the hair was destroyed, its context was disposed, or `jolt.hdll` was built without GPU support.
+	**/
 	public function setTransform(x:Float, y:Float, z:Float, ?rotation:Quat):Void {
 		this.x = x;
 		this.y = y;
@@ -111,7 +139,10 @@ class Hair {
 		Native.hairSetTransform(handle, t);
 	}
 
-	/** Restarts the strands in their modeled pose at the current transform on the next `update`. **/
+	/**
+		Restarts the strands in their modeled pose at the current transform on the next `update`.
+		@throws String when the hair was destroyed, its context was disposed, or `jolt.hdll` was built without GPU support.
+	**/
 	public inline function teleport():Void {
 		Native.hairTeleport(handle);
 	}
@@ -121,12 +152,18 @@ class Hair {
 		when `gpu.execute()` is called. Waits first if the previous `execute` has not finished on the GPU.
 		One step per hair per `execute`: updating the same hair again before `execute` submits the
 		pending step and waits for it (a CPU stall), so call `execute` after each round of updates.
+		@param dt Time step (s).
+		@throws String when the hair was destroyed, its context was disposed, the world was destroyed, or `jolt.hdll` was built without GPU support.
 	**/
 	public inline function update(dt:Float):Void {
 		Native.hairUpdate(handle, dt);
 	}
 
-	/** Copies the render positions to `out` (12 bytes per vertex). Runs the recorded work and waits: slow. **/
+	/**
+		Copies the render positions to `out` (12 bytes per vertex). Runs the recorded work and waits: slow.
+		@param out Receives 3 Float32 per render vertex: x, y, z in hair space (at least `vertexCount * 12` bytes).
+		@throws String when the hair was destroyed, its context was disposed, or `jolt.hdll` was built without GPU support.
+	**/
 	public inline function readRenderPositions(out:hl.Bytes):Void {
 		Native.hairReadRenderPositions(handle, out);
 	}
@@ -135,6 +172,7 @@ class Hair {
 		Frees the hair: `renderPositions` is released at once (its users, e.g. wrapped `h3d.Buffer`s, are
 		disposed) and the GPU memory is freed by the next `update` of a hair of the context (after the
 		renderer submitted the frame that may still read it) or by `GpuContext.dispose`.
+		Calling it again (or after `GpuContext.dispose`) is a no-op.
 	**/
 	public function destroy():Void {
 		if (!alive)

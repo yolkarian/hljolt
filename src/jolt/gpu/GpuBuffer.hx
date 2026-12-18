@@ -39,13 +39,21 @@ class GpuBuffer {
 		return handle != null;
 	}
 
-	/** Registers a renderer-side view of this buffer, told when the buffer is released. Throws once released. **/
+	/**
+		Registers a renderer-side view of this buffer, told when the buffer is released. Throws once released.
+		@param u View to notify with `onGpuBufferReleased` when the buffer is released.
+		@throws String when the buffer was already released (its owner was destroyed).
+	**/
 	public function addUser(u:GpuBufferUser):Void {
 		if (handle == null)
 			throw "jolt: the GPU buffer was released (its owner was destroyed)";
 		users.push(u);
 	}
 
+	/**
+		Unregisters a view, so it is no longer told when the buffer is released.
+		@param u View previously registered with `addUser`.
+	**/
 	public function removeUser(u:GpuBufferUser):Void {
 		users.remove(u);
 	}

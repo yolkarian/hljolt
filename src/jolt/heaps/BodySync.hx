@@ -9,7 +9,9 @@ package jolt.heaps;
 	that parent's space). Rotations are written into each object's own quaternion (`getRotationQuat`).
 **/
 class BodySync {
+	/** The world whose bodies are synced. **/
 	public var world(default, null):World;
+	/** Number of body/object pairs currently synced. **/
 	public var count(default, null):Int = 0;
 
 	var ids:hl.Bytes;
@@ -18,11 +20,20 @@ class BodySync {
 	var bodies:Array<Body> = [];
 	var objects:Array<h3d.scene.Object> = [];
 
+	/**
+		Creates a sync for the given world.
+		@param world World whose bodies will be followed.
+	**/
 	public function new(world:World) {
 		this.world = world;
 	}
 
-	/** Makes `obj` follow `body` (an object may only be added once). **/
+	/**
+		Makes `obj` follow `body` (an object may only be added once).
+		@param body Body of this sync's world.
+		@param obj Heaps object to move to the body's transform on `sync`.
+		@throws String when `body` belongs to another world.
+	**/
 	public function add(body:Body, obj:h3d.scene.Object):Void {
 		if (body.world != world)
 			throw "jolt: body belongs to another world";
@@ -41,7 +52,11 @@ class BodySync {
 		count++;
 	}
 
-	/** Stops syncing `obj`; returns false if it was not synced. **/
+	/**
+		Stops syncing `obj`; returns false if it was not synced.
+		@param obj Object passed to `add`.
+		@return True when `obj` was removed, false if it was not synced.
+	**/
 	public function remove(obj:h3d.scene.Object):Bool {
 		var i = objects.indexOf(obj);
 		if (i < 0)
@@ -58,7 +73,10 @@ class BodySync {
 		return true;
 	}
 
-	/** Reads every body transform (one native call) and applies it to its object. Call after `World.step`. **/
+	/**
+		Reads every body transform (one native call) and applies it to its object. Call after `World.step`.
+		@throws String when the world was destroyed.
+	**/
 	public function sync():Void {
 		if (count == 0)
 			return;

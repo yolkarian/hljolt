@@ -11,8 +11,15 @@ import jolt.gpu.GpuBuffer;
 	`GpuInterop.markWritten` throws. Disposing it never frees Jolt's memory.
 **/
 class GpuBufferView extends h3d.Buffer implements GpuBufferUser {
+	/** The Jolt buffer this view wraps; null once released or disposed. **/
 	public var source(default, null):GpuBuffer;
 
+	/**
+		Wraps `source` as an `h3d.Buffer` of the given format without copying.
+		@param source Jolt buffer to wrap.
+		@param format Heaps buffer format; its stride in bytes must divide the buffer size.
+		@throws String when `format.strideBytes` does not divide the buffer size or `source` was already released.
+	**/
 	public function new(source:GpuBuffer, format:hxd.BufferFormat) {
 		var bytes = source.count * source.stride;
 		if (bytes % format.strideBytes != 0)
@@ -27,11 +34,13 @@ class GpuBufferView extends h3d.Buffer implements GpuBufferUser {
 		vbuf = d;
 	}
 
+	/** Detaches from the source and disposes the Heaps buffer (the `GpuBufferUser` callback). **/
 	public function onGpuBufferReleased():Void {
 		source = null;
 		super.dispose();
 	}
 
+	/** Unregisters from the source and disposes the Heaps buffer; Jolt's memory is not freed. **/
 	override function dispose():Void {
 		if (source != null) {
 			source.removeUser(this);

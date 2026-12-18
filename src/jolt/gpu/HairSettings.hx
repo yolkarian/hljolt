@@ -9,13 +9,19 @@ class HairSettings {
 	/** Object layer used to find the bodies the strands collide with. **/
 	public var layer:Int = Layers.MOVING;
 
-	/** Placement of the hair space (the space of the vertices and of the render positions). **/
+	/** World-space X coordinate of the hair (m). **/
 	public var x:Float = 0;
+	/** World-space Y coordinate of the hair (m). **/
 	public var y:Float = 0;
+	/** World-space Z coordinate of the hair (m). **/
 	public var z:Float = 0;
+	/** X component of the initial hair rotation quaternion (normalized natively). **/
 	public var qx:Float = 0;
+	/** Y component of the initial hair rotation quaternion (normalized natively). **/
 	public var qy:Float = 0;
+	/** Z component of the initial hair rotation quaternion (normalized natively). **/
 	public var qz:Float = 0;
+	/** W component of the initial hair rotation quaternion (normalized natively). **/
 	public var qw:Float = 1;
 
 	/** Fraction of the strands that is simulated; the others follow their simulated neighbours. **/
@@ -24,14 +30,17 @@ class HairSettings {
 	/** Strand radius (m) used for collisions. Jolt hair: 0.001. **/
 	public var radius:Float = 0.005;
 
-	/** Damping of the simulated rods. **/
+	/** Linear damping coefficient of the simulated rods. **/
 	public var linearDamping:Float = 2;
+	/** Angular damping coefficient of the simulated rods. **/
 	public var angularDamping:Float = 2;
 
+	/** Collision friction coefficient (usually 0..1; 0 = no friction). **/
 	public var friction:Float = 0.2;
 
-	/** Inverse stiffness against bending and stretching. **/
+	/** Compliance against bending (1 / stiffness). **/
 	public var bendCompliance:Float = 1e-7;
+	/** Compliance against stretching (1 / stiffness). **/
 	public var stretchCompliance:Float = 1e-8;
 
 	/** Gravity multiplier along the whole strand. Jolt hair: 0.1 at the root to 1 at 80% of the length. **/

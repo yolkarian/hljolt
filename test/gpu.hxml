@@ -1,5 +1,5 @@
 # GPU hair test, standalone Vulkan device, no window: haxe gpu.hxml && hl bin/gpu.hl
-# (jolt.hdll built with -DHLJOLT_GPU=ON must be loadable, see README)
+# (jolt.hdll built with -DHLJOLT_GPU=ON must be loadable, see docs/installation.md)
 -cp .
 -lib hljolt
 -main GpuTest

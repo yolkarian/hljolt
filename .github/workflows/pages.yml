@@ -1,0 +1,67 @@
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**", "src/**", "haxelib.json", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  # Heaps' Vulkan driver (documented in jolt.heaps) needs Haxe 5
+  HAXE_VERSION: "5.0.0-preview.1"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/configure-pages@v5
+
+      - name: Guides (Jekyll)
+        uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./docs
+          destination: ./_site
+
+      - uses: krdlab/setup-haxe@v1
+        with:
+          haxe-version: ${{ env.HAXE_VERSION }}
+
+      - name: API reference (dox)
+        run: |
+          command -v neko > /dev/null || sudo apt-get install -y neko
+          haxelib install dox --always
+          haxelib git heaps https://github.com/HeapsIO/heaps.git --always
+          haxelib git hlsdl https://github.com/HaxeFoundation/hashlink.git master libs/sdl --always
+          haxelib git hlvk https://github.com/HaxeFoundation/hashlink.git master libs/vulkan --always
+          haxe docs/api.hxml
+          sudo chown -R "$(id -u):$(id -g)" _site # written by the Jekyll container as root
+          haxelib run dox -i build/api -o _site/api --title "hljolt API" -in "^jolt" --toplevel-package jolt \
+            -D version "$(jq -r .version haxelib.json)" \
+            -D source-path "https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/src/" \
+            -D website "https://github.com/${GITHUB_REPOSITORY}" \
+            -D description "Jolt Physics for HashLink and Heaps"
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./_site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

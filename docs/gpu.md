@@ -8,7 +8,7 @@ Rigid bodies always stay on the CPU: Jolt has no GPU rigid body solver.
 
 - `jolt.hdll` built with `-DHLJOLT_GPU=ON` (see [Installation](installation.md#gpu-build)). Check `GpuContext.supported` at run time.
 - A Vulkan 1.2 GPU and driver with the `scalarBlockLayout` feature.
-- For the Heaps interop: Heaps' Vulkan driver (`-lib hlvk -D hlvk`), which currently needs Haxe 5 and HashLink 2.0.
+- For the Heaps interop: Heaps' Vulkan driver (`-lib hlvk -D hlvk`), which currently needs a Haxe 5 nightly and HashLink 2.0 (see [Installation](installation.md#requirements)).
 
 ## Frame loop
 

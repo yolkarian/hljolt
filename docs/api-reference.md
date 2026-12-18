@@ -33,7 +33,7 @@ haxelib run dox -i build/api -o build/site/api --title "hljolt API" -in "^jolt" 
 
 Open `build/site/api/index.html`.
 
-`docs/api.hxml` includes the Heaps libraries so that `jolt.heaps` is documented. Heaps' Vulkan driver needs Haxe 5, so the XML step uses Haxe 5 (the site is built with 5.0.0-preview.1).
+`docs/api.hxml` includes the Heaps libraries so that `jolt.heaps` is documented. Heaps' Vulkan driver needs a recent Haxe 5 nightly (it uses `hl.CArray` and `haxe.EventLoop`, which the 5.0.0-preview.1 release lacks). The published site pins its toolchain in `.github/workflows/pages.yml`: the Haxe nightly of 2026-12-15 (`2cb61e4`), Heaps `b49ac8de` and HashLink `3f97e93`.
 
 ## The published site
 

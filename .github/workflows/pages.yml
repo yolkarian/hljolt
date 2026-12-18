@@ -16,8 +16,11 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Heaps' Vulkan driver (documented in jolt.heaps) needs Haxe 5
-  HAXE_VERSION: "5.0.0-preview.1"
+  # jolt.heaps is documented against Heaps' Vulkan driver, which needs a Haxe 5 nightly
+  # (hl.CArray, haxe.EventLoop). The toolchain is pinned to versions known to work together.
+  HAXE_NIGHTLY: "haxe_2026-12-15_development_2cb61e4.tar.gz"
+  HEAPS_COMMIT: "b49ac8de48058607492dd14f7c19f700ac415c0b"
+  HASHLINK_COMMIT: "3f97e932b3883b0ecdcb1719f1661eb02beb5798"
 
 jobs:
   build:
@@ -33,17 +36,24 @@ jobs:
           source: ./docs
           destination: ./_site
 
-      - uses: krdlab/setup-haxe@v1
-        with:
-          haxe-version: ${{ env.HAXE_VERSION }}
+      - name: Haxe (pinned nightly)
+        run: |
+          curl -fsSL -o haxe.tar.gz "https://build.haxe.org/builds/haxe/linux64/${HAXE_NIGHTLY}"
+          mkdir -p "$RUNNER_TEMP/haxe"
+          tar xzf haxe.tar.gz -C "$RUNNER_TEMP/haxe" --strip-components=1
+          rm haxe.tar.gz
+          echo "$RUNNER_TEMP/haxe" >> "$GITHUB_PATH"
+          echo "HAXE_STD_PATH=$RUNNER_TEMP/haxe/std" >> "$GITHUB_ENV"
+          sudo apt-get update -q && sudo apt-get install -y -q neko # runs haxelib run scripts
 
       - name: API reference (dox)
         run: |
-          command -v neko > /dev/null || sudo apt-get install -y neko
+          haxe -version
+          haxelib setup "$RUNNER_TEMP/haxelib"
           haxelib install dox --always
-          haxelib git heaps https://github.com/HeapsIO/heaps.git --always
-          haxelib git hlsdl https://github.com/HaxeFoundation/hashlink.git master libs/sdl --always
-          haxelib git hlvk https://github.com/HaxeFoundation/hashlink.git master libs/vulkan --always
+          haxelib git heaps https://github.com/HeapsIO/heaps.git "$HEAPS_COMMIT" --always
+          haxelib git hlsdl https://github.com/HaxeFoundation/hashlink.git "$HASHLINK_COMMIT" libs/sdl --always
+          haxelib git hlvk https://github.com/HaxeFoundation/hashlink.git "$HASHLINK_COMMIT" libs/vulkan --always
           haxe docs/api.hxml
           sudo chown -R "$(id -u):$(id -g)" _site # written by the Jekyll container as root
           haxelib run dox -i build/api -o _site/api --title "hljolt API" -in "^jolt" --toplevel-package jolt \

@@ -13,7 +13,7 @@ hljolt has two parts:
 | Haxe API (`jolt`, `jolt.gpu`) | Haxe 4.3+ and HashLink 1.16+ (tested in CI with Haxe 4.3.7 and HashLink 1.16), or Haxe 5 with HashLink 2.0 |
 | `jolt.heaps.BodySync` | [Heaps](https://heaps.io/) |
 | GPU build (`-DHLJOLT_GPU=ON`) | Vulkan headers and [DXC](https://github.com/microsoft/DirectXShaderCompiler/releases) at build time; a Vulkan 1.2 driver at run time |
-| `jolt.heaps.GpuInterop`, `HairStrands` | Heaps with its Vulkan driver (`-lib hlvk -D hlvk`). Heaps' Vulkan driver currently needs Haxe 5 and HashLink 2.0 (it uses `hl.CArray`) |
+| `jolt.heaps.GpuInterop`, `HairStrands` | Heaps with its Vulkan driver (`-lib hlvk -D hlvk`). It currently needs a Haxe 5 nightly (it uses `hl.CArray` and `haxe.EventLoop`) and HashLink 2.0 (master). Tested with the Haxe nightly `2cb61e4` (2026-12-15), Heaps `b49ac8de` and HashLink `3f97e93` |
 
 Jolt itself is downloaded by CMake (tag `v5.7.0`) unless you point the build at a local checkout.
 

@@ -1,0 +1,164 @@
+package jolt;
+
+import jolt.Native;
+
+/**
+	A Jolt `PhysicsSystem` with its job system and temp allocator.
+
+	Threading: call every method from one HashLink thread, never concurrently with `step`.
+	Lifetime: call `destroy` when done; it frees all native memory, bodies and characters at once.
+	The GC finalizer only does the same as a safety net.
+**/
+class World {
+	/** Native handle. **/
+	public var handle(default, null):WorldHandle;
+
+	/** Number of object layers. **/
+	public var numLayers(default, null):Int;
+
+	@:allow(jolt) var scratch:hl.Bytes;
+
+	var bodies:Map<Int, Body> = new Map();
+
+	public function new(?settings:WorldSettings) {
+		var s:WorldSettings = settings == null ? {} : settings;
+		handle = Native.worldCreate(s.maxBodies, s.threads, s.numLayers, s.tempAllocatorBytes);
+		numLayers = s.numLayers;
+		scratch = new hl.Bytes(64);
+		Native.worldSetGravity(handle, s.gravityX, s.gravityY, s.gravityZ);
+	}
+
+	/** False after `destroy`. **/
+	public var alive(get, never):Bool;
+
+	inline function get_alive():Bool {
+		return Native.worldIsAlive(handle);
+	}
+
+	/** Frees the native world, its bodies and characters. Further calls on it throw. **/
+	public function destroy():Void {
+		Native.worldDestroy(handle);
+		bodies.clear();
+	}
+
+	/**
+		Advances the simulation by `dt` seconds, split in `collisionSteps` sub-steps (use more when
+		`dt` > 1/60 s). Returns `UpdateError` flags (0 = ok).
+	**/
+	public inline function step(dt:Float, collisionSteps = 1):UpdateError {
+		return Native.worldStep(handle, dt, collisionSteps);
+	}
+
+	public inline function setGravity(x:Float, y:Float, z:Float):Void {
+		Native.worldSetGravity(handle, x, y, z);
+	}
+
+	public function getGravity(?out:Vec3):Vec3 {
+		Native.worldGetGravity(handle, scratch);
+		return (out == null ? new Vec3() : out).set(scratch.getF32(0), scratch.getF32(4), scratch.getF32(8));
+	}
+
+	/** Enables/disables collisions between two object layers (symmetric). Call between steps. **/
+	public inline function setLayerCollision(a:Int, b:Int, enabled:Bool):Void {
+		Native.worldSetLayerCollision(handle, a, b, enabled);
+	}
+
+	public inline function getLayerCollision(a:Int, b:Int):Bool {
+		return Native.worldGetLayerCollision(handle, a, b);
+	}
+
+	/**
+		Solver settings: velocity/position iterations (Jolt defaults 10 / 2; pass 0 to keep the
+		current value) and whether bodies may go to sleep.
+	**/
+	public inline function setSolverSettings(velocitySteps:Int, positionSteps:Int, allowSleeping:Bool):Void {
+		Native.worldSetSolver(handle, velocitySteps, positionSteps, allowSleeping);
+	}
+
+	/** Rebuilds the broad phase trees; call once after adding many bodies before the first step. **/
+	public inline function optimizeBroadPhase():Void {
+		Native.worldOptimizeBroadPhase(handle);
+	}
+
+	/** Creates a body and adds it to the world. **/
+	public function createBody(shape:Shape, ?settings:BodySettings):Body {
+		var s:BodySettings = settings == null ? {} : settings;
+		var layer = s.layer >= 0 ? s.layer : (s.motion == Static ? Layers.STATIC : Layers.MOVING);
+		var flags = (s.sensor ? 1 : 0) | (s.allowSleeping ? 0 : 2) | (s.activate ? 0 : 4) | (s.ccd ? 8 : 0);
+		var id = Native.bodyCreate(handle, shape.handle, s.motion, layer, s.x, s.y, s.z, s.qx, s.qy, s.qz, s.qw, s.friction, s.restitution, flags);
+		var b = new Body(this, id, s.userData);
+		bodies.set(id, b);
+		return b;
+	}
+
+	/** Removes and destroys a body. **/
+	public function removeBody(b:Body):Void {
+		if (bodies.remove(b.id) && alive)
+			Native.bodyRemove(handle, b.id);
+	}
+
+	/** The `Body` with the given native id (e.g. `RayHit.bodyId`), or null. **/
+	public inline function getBody(id:Int):Null<Body> {
+		return bodies.get(id);
+	}
+
+	/**
+		Casts a ray from (ox, oy, oz) along (dx, dy, dz); the direction's length is the ray length.
+		Fills `hit` and returns true on a hit. `layerMask` selects object layers (bit per layer),
+		`ignore` excludes one body.
+	**/
+	public function raycast(ox:Float, oy:Float, oz:Float, dx:Float, dy:Float, dz:Float, hit:RayHit, layerMask = Layers.ALL, ?ignore:Body):Bool {
+		var b = scratch;
+		var ok = Native.worldRaycast(handle, ox, oy, oz, dx, dy, dz, layerMask, ignore == null ? -1 : ignore.id, b);
+		hit.fraction = b.getF32(0);
+		hit.bodyId = b.getI32(28);
+		if (ok) {
+			hit.x = b.getF32(4);
+			hit.y = b.getF32(8);
+			hit.z = b.getF32(12);
+			hit.nx = b.getF32(16);
+			hit.ny = b.getF32(20);
+			hit.nz = b.getF32(24);
+		}
+		return ok;
+	}
+
+	/**
+		Bulk transform read: `ids` holds `count` Int32 body ids, `out` receives 7 Float32 per body
+		(x, y, z, qx, qy, qz, qw). One native call for all bodies, e.g. to sync render objects.
+	**/
+	public inline function readTransforms(ids:hl.Bytes, count:Int, out:hl.Bytes):Void {
+		Native.worldReadTransforms(handle, ids, count, out);
+	}
+
+	/** Bodies in the world (including characters' inner bodies, if any). **/
+	public var bodyCount(get, never):Int;
+
+	inline function get_bodyCount():Int {
+		return Native.worldBodyCount(handle);
+	}
+
+	/** Awake (simulated) rigid bodies. **/
+	public var activeBodyCount(get, never):Int;
+
+	inline function get_activeBodyCount():Int {
+		return Native.worldActiveCount(handle);
+	}
+
+	/** Maximum number of jobs running in parallel during `step` (workers + calling thread). **/
+	public var threadCount(get, never):Int;
+
+	inline function get_threadCount():Int {
+		return Native.worldThreadCount(handle);
+	}
+
+	/** Bytes currently allocated by Jolt (all worlds and shapes). **/
+	public static inline function nativeMemory():Float {
+		return Native.memNow();
+	}
+
+	/** Peak bytes allocated by Jolt since startup. **/
+	public static inline function nativeMemoryPeak():Float {
+		return Native.memPeak();
+	}
+}

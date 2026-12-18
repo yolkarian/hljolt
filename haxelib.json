@@ -1,0 +1,12 @@
+{
+	"name": "hljolt",
+	"url": "https://github.com/yolkarian/hljolt",
+	"license": "MIT",
+	"tags": ["hashlink", "physics", "jolt", "hl", "3d"],
+	"description": "Jolt Physics for HashLink: thin Haxe API + native jolt.hdll (rigid bodies, static meshes, raycasts, CharacterVirtual).",
+	"version": "0.1.0",
+	"classPath": "src",
+	"releasenote": "Initial release: worlds, layers, box/sphere/capsule/convex hull/mesh shapes, bodies, raycasts, CharacterVirtual (Jolt 5.7.0).",
+	"contributors": ["yolkarian"],
+	"dependencies": {}
+}

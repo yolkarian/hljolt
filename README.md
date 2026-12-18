@@ -11,7 +11,7 @@ Features:
 - `CharacterVirtual` capsule controller: slopes, stairs, stick-to-floor, jumping, pushing bodies
 - deterministic simulation (same results for repeated runs and any thread count)
 
-HashLink only (JIT and HL/C). Linux and Windows x64 builds run in CI.
+HashLink only (JIT and HL/C). Tested with HashLink 1.16 + Haxe 4.3.7 (CI, Linux and Windows x64) and HashLink 2.0 + Haxe 5 (Linux).
 
 ## Build `jolt.hdll`
 
@@ -90,11 +90,11 @@ class Demo {
 | `Shape` | `box`, `sphere`, `capsule`, `convexHull`, `convexHullFromArray`, `mesh`, `meshFromBytes`, `meshFromArrays`, `offset`, `dispose`, `getBounds`, `volume` |
 | `Body` | `getPosition`, `getRotation`, `getTransform`, `getLinearVelocity`, `getAngularVelocity`, `setPosition`, `setRotation`, `setTransform`, `setLinearVelocity`, `setAngularVelocity`, `addImpulse`, `addForce`, `moveKinematic`, `activate`, `deactivate`, `active`, `setFriction`, `setRestitution`, `setGravityFactor`, `remove`, `userData` |
 | `BodySettings` | `motion`, `layer`, `x/y/z`, `qx/qy/qz/qw`, `friction`, `restitution`, `sensor`, `allowSleeping`, `activate`, `ccd`, `userData` |
-| `Character` | `new Character(world, settings)`, `update(dt, vx, vy, vz, jumpSpeed)`, `x/y/z`, `vx/vy/vz`, `groundState`, `supported`, `getGroundNormal`, `getGroundVelocity`, `getGroundBodyId`, `setPosition`, `setVelocity`, `destroy` |
+| `Character` | `new Character(world, settings)`, `update(dt, vx, vy, vz, jumpSpeed)`, `x/y/z`, `vx/vy/vz`, `groundState`, `supported`, `getGroundNormal`, `getGroundVelocity`, `getGroundBodyId`, `setPosition`, `setVelocity`, `setStepSettings`, `destroy` |
 | `CharacterSettings` | `x/y/z`, `radius`, `height`, `maxSlopeAngle`, `maxStrength`, `padding`, `predictiveContactDistance`, `layer`, `stepUp`, `stickToFloor` |
 | `RayHit` | `fraction`, `x/y/z`, `nx/ny/nz`, `bodyId` |
 | `Layers`, `MotionType`, `GroundState`, `UpdateError`, `Vec3`, `Quat` | constants and small value types |
-| `Native` | the raw `@:hlNative("jolt", ...)` bindings |
+| `Native` | the raw `@:hlNative("jolt", ...)` bindings (no native takes more than 6 float arguments; HashLink 1.16's x86-64 JIT passes only 6 floats in registers, so larger parameter sets are Float32 blocks in `hl.Bytes`) |
 
 Conventions:
 

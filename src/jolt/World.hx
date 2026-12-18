@@ -85,10 +85,33 @@ class World {
 		var s:BodySettings = settings == null ? {} : settings;
 		var layer = s.layer >= 0 ? s.layer : (s.motion == Static ? Layers.STATIC : Layers.MOVING);
 		var flags = (s.sensor ? 1 : 0) | (s.allowSleeping ? 0 : 2) | (s.activate ? 0 : 4) | (s.ccd ? 8 : 0);
-		var id = Native.bodyCreate(handle, shape.handle, s.motion, layer, s.x, s.y, s.z, s.qx, s.qy, s.qz, s.qw, s.friction, s.restitution, flags);
+		var p = scratch;
+		p.setF32(0, s.x);
+		p.setF32(4, s.y);
+		p.setF32(8, s.z);
+		p.setF32(12, s.qx);
+		p.setF32(16, s.qy);
+		p.setF32(20, s.qz);
+		p.setF32(24, s.qw);
+		p.setF32(28, s.friction);
+		p.setF32(32, s.restitution);
+		var id = Native.bodyCreate(handle, shape.handle, s.motion, layer, flags, p);
 		var b = new Body(this, id, s.userData);
 		bodies.set(id, b);
 		return b;
+	}
+
+	/** Writes a Float32[7] transform block (x, y, z, qx, qy, qz, qw) into the scratch buffer. **/
+	@:allow(jolt) function packTransform(x:Float, y:Float, z:Float, q:Quat):hl.Bytes {
+		var p = scratch;
+		p.setF32(0, x);
+		p.setF32(4, y);
+		p.setF32(8, z);
+		p.setF32(12, q.x);
+		p.setF32(16, q.y);
+		p.setF32(20, q.z);
+		p.setF32(24, q.w);
+		return p;
 	}
 
 	/** Removes and destroys a body. **/

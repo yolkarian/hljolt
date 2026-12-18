@@ -9,6 +9,9 @@
 //    the calling (HL) thread.
 //  * hl_error() is only raised from frames that hold no live C++ objects with
 //    destructors (hl_throw longjmps over C++ frames).
+//  * No primitive takes more than 6 float arguments: the x86-64 System V JIT of
+//    HashLink <= 1.16 only passes 6 floats in registers (the C ABI uses 8), so
+//    larger parameter sets are passed as Float32 blocks in an hl.Bytes buffer.
 #define HL_NAME(n) jolt_##n
 #include <hl.h>
 
@@ -188,6 +191,8 @@ struct _jolt_char {
 	CharacterVirtual *character;
 	ObjectLayer layer;
 	float up[3];
+	float step_up;    // ExtendedUpdate walk-stairs height (0 disables)
+	float stick_down; // ExtendedUpdate stick-to-floor distance (0 disables)
 };
 
 static void world_free( jolt_world *w ) {
@@ -240,6 +245,10 @@ static inline Quat make_quat( double x, double y, double z, double w ) {
 	float len = q.Length();
 	return len > 0.0f ? q / len : Quat::sIdentity();
 }
+
+// Float32[7] transform block: x, y, z, qx, qy, qz, qw
+static inline RVec3 block_pos( const vbyte *b ) { const float *t = (const float*)b; return RVec3((Real)t[0], (Real)t[1], (Real)t[2]); }
+static inline Quat block_rot( const vbyte *b ) { const float *t = (const float*)b; return make_quat(t[3], t[4], t[5], t[6]); }
 
 // ---------------------------------------------------------------- world
 // world_create(maxBodies, numThreads, numLayers, tempBytes)
@@ -518,15 +527,16 @@ HL_PRIM jolt_shape *HL_NAME(shape_mesh)( vbyte *verts, int nverts, vbyte *idxs, 
 	return s;
 }
 
-// shape_offset(inner, px,py,pz, qx,qy,qz,qw): inner shape translated + rotated in body space.
-HL_PRIM jolt_shape *HL_NAME(shape_offset)( jolt_shape *inner, double px, double py, double pz, double qx, double qy, double qz, double qw ) {
+// shape_offset(inner, transform: Float32[7]): inner shape translated + rotated in body space.
+HL_PRIM jolt_shape *HL_NAME(shape_offset)( jolt_shape *inner, vbyte *transform ) {
 	if( inner->shape == nullptr ) {
 		set_error("shape was released");
 		raise_error();
 	}
 	jolt_shape *s;
 	{
-		RotatedTranslatedShapeSettings st(Vec3((float)px, (float)py, (float)pz), make_quat(qx, qy, qz, qw), inner->shape);
+		const float *t = (const float*)transform;
+		RotatedTranslatedShapeSettings st(Vec3(t[0], t[1], t[2]), block_rot(transform), inner->shape);
 		s = make_shape(st.Create());
 	}
 	if( !s ) raise_error();
@@ -560,9 +570,9 @@ enum {
 	BODY_CCD = 8,
 };
 
-// body_create(w, shape, motionType (0 static, 1 kinematic, 2 dynamic), layer, position, rotation, friction, restitution, flags) -> body id
-HL_PRIM int HL_NAME(body_create)( jolt_world *w, jolt_shape *shape, int motion, int layer, double px, double py, double pz,
-	double qx, double qy, double qz, double qw, double friction, double restitution, int flags ) {
+// body_create(w, shape, motionType (0 static, 1 kinematic, 2 dynamic), layer, flags,
+//   params: Float32[9] = x, y, z, qx, qy, qz, qw, friction, restitution) -> body id
+HL_PRIM int HL_NAME(body_create)( jolt_world *w, jolt_shape *shape, int motion, int layer, int flags, vbyte *params ) {
 	CHECK_WORLD(w);
 	if( shape->shape == nullptr ) { set_error("shape was released"); raise_error(); }
 	if( layer < 0 || layer >= w->num_layers ) { set_error("layer %d out of range (world has %d layers)", layer, w->num_layers); raise_error(); }
@@ -571,9 +581,10 @@ HL_PRIM int HL_NAME(body_create)( jolt_world *w, jolt_shape *shape, int motion, 
 	BodyID id;
 	{
 		EMotionType mt = (EMotionType)motion;
-		BodyCreationSettings bcs(shape->shape, RVec3((Real)px, (Real)py, (Real)pz), make_quat(qx, qy, qz, qw), mt, (ObjectLayer)layer);
-		bcs.mFriction = (float)friction;
-		bcs.mRestitution = (float)restitution;
+		const float *p = (const float*)params;
+		BodyCreationSettings bcs(shape->shape, block_pos(params), block_rot(params), mt, (ObjectLayer)layer);
+		bcs.mFriction = p[7];
+		bcs.mRestitution = p[8];
 		bcs.mIsSensor = (flags & BODY_SENSOR) != 0;
 		bcs.mAllowSleeping = (flags & BODY_NO_SLEEP) == 0;
 		if( flags & BODY_CCD ) bcs.mMotionQuality = EMotionQuality::LinearCast;
@@ -631,9 +642,10 @@ HL_PRIM void HL_NAME(body_set_rotation)( jolt_world *w, int id, double qx, doubl
 	w->system->GetBodyInterface().SetRotation(body_id(id), make_quat(qx, qy, qz, qw), activation(activate));
 }
 
-HL_PRIM void HL_NAME(body_set_transform)( jolt_world *w, int id, double x, double y, double z, double qx, double qy, double qz, double qw, bool activate ) {
+// transform: Float32[7]
+HL_PRIM void HL_NAME(body_set_transform)( jolt_world *w, int id, vbyte *transform, bool activate ) {
 	CHECK_WORLD(w);
-	w->system->GetBodyInterface().SetPositionAndRotation(body_id(id), RVec3((Real)x, (Real)y, (Real)z), make_quat(qx, qy, qz, qw), activation(activate));
+	w->system->GetBodyInterface().SetPositionAndRotation(body_id(id), block_pos(transform), block_rot(transform), activation(activate));
 }
 
 HL_PRIM void HL_NAME(body_set_linear_velocity)( jolt_world *w, int id, double x, double y, double z ) {
@@ -656,10 +668,10 @@ HL_PRIM void HL_NAME(body_add_force)( jolt_world *w, int id, double x, double y,
 	w->system->GetBodyInterface().AddForce(body_id(id), Vec3((float)x, (float)y, (float)z));
 }
 
-// Kinematic bodies: set velocities so the body reaches the target transform in dt seconds.
-HL_PRIM void HL_NAME(body_move_kinematic)( jolt_world *w, int id, double x, double y, double z, double qx, double qy, double qz, double qw, double dt ) {
+// Kinematic bodies: set velocities so the body reaches the target transform (Float32[7]) in dt seconds.
+HL_PRIM void HL_NAME(body_move_kinematic)( jolt_world *w, int id, vbyte *transform, double dt ) {
 	CHECK_WORLD(w);
-	w->system->GetBodyInterface().MoveKinematic(body_id(id), RVec3((Real)x, (Real)y, (Real)z), make_quat(qx, qy, qz, qw), (float)dt);
+	w->system->GetBodyInterface().MoveKinematic(body_id(id), block_pos(transform), block_rot(transform), (float)dt);
 }
 
 HL_PRIM void HL_NAME(body_activate)( jolt_world *w, int id ) {
@@ -695,12 +707,14 @@ HL_PRIM void HL_NAME(body_set_gravity_factor)( jolt_world *w, int id, double v )
 // ---------------------------------------------------------------- character (CharacterVirtual)
 // The capsule stands on its bottom: the character position is the bottom of the capsule.
 // "Up" is the opposite of the world gravity at creation time (Z-up with the default gravity).
-HL_PRIM jolt_char *HL_NAME(char_create)( jolt_world *w, double x, double y, double z, double radius, double height,
-	double maxSlopeDeg, double maxStrength, double padding, double predictiveDistance, int layer ) {
+// char_create(w, layer, params: Float32[11] = x, y, z, radius, height, maxSlopeDeg, maxStrength,
+//   padding, predictiveContactDistance, stepUp, stickDown)
+HL_PRIM jolt_char *HL_NAME(char_create)( jolt_world *w, int layer, vbyte *params ) {
 	CHECK_WORLD(w);
 	if( layer < 0 || layer >= w->num_layers ) { set_error("layer %d out of range (world has %d layers)", layer, w->num_layers); raise_error(); }
-	float r = (float)radius;
-	float halfCyl = std::max((float)height * 0.5f - r, 0.01f);
+	const float *p = (const float*)params;
+	float r = p[3];
+	float halfCyl = std::max(p[4] * 0.5f - r, 0.01f);
 	Vec3 g = w->system->GetGravity();
 	Vec3 up = g.IsNearZero() ? Vec3::sAxisZ() : -g.Normalized();
 	CharacterVirtual *ch = nullptr;
@@ -715,13 +729,13 @@ HL_PRIM jolt_char *HL_NAME(char_create)( jolt_world *w, double x, double y, doub
 			cs->mShape = sr.Get();
 			cs->mUp = up;
 			cs->mSupportingVolume = Plane(up, -r);
-			cs->mMaxSlopeAngle = DegreesToRadians((float)maxSlopeDeg);
-			cs->mMaxStrength = (float)maxStrength;
-			cs->mPredictiveContactDistance = (float)predictiveDistance;
-			cs->mCharacterPadding = (float)padding;
+			cs->mMaxSlopeAngle = DegreesToRadians(p[5]);
+			cs->mMaxStrength = p[6];
+			cs->mCharacterPadding = p[7];
+			cs->mPredictiveContactDistance = p[8];
 			cs->mBackFaceMode = EBackFaceMode::CollideWithBackFaces;
 			cs->mEnhancedInternalEdgeRemoval = true;
-			ch = new CharacterVirtual(cs, RVec3((Real)x, (Real)y, (Real)z), Quat::sIdentity(), 0, w->system);
+			ch = new CharacterVirtual(cs, RVec3((Real)p[0], (Real)p[1], (Real)p[2]), Quat::sIdentity(), 0, w->system);
 		}
 	}
 	if( ch == nullptr ) raise_error();
@@ -731,6 +745,8 @@ HL_PRIM jolt_char *HL_NAME(char_create)( jolt_world *w, double x, double y, doub
 	c->character = ch;
 	c->layer = (ObjectLayer)layer;
 	c->up[0] = up.GetX(); c->up[1] = up.GetY(); c->up[2] = up.GetZ();
+	c->step_up = p[9];
+	c->stick_down = p[10];
 	w->chars->push_back(c);
 	return c;
 }
@@ -741,11 +757,18 @@ HL_PRIM void HL_NAME(char_destroy)( jolt_char *c ) {
 
 #define CHECK_CHAR(c) if( (c)->character == nullptr ) { set_error("character was destroyed"); raise_error(); }
 
-// char_update(c, dt, desired velocity xyz, jumpSpeed, stepUp, stickDown) -> ground state
+// char_set_steps(c, stepUp, stickDown): ExtendedUpdate walk-stairs height and stick-to-floor distance (0 disables).
+HL_PRIM void HL_NAME(char_set_steps)( jolt_char *c, double stepUp, double stickDown ) {
+	CHECK_CHAR(c);
+	c->step_up = (float)stepUp;
+	c->stick_down = (float)stickDown;
+}
+
+// char_update(c, dt, desired velocity xyz, jumpSpeed) -> ground state
 // Applies gravity, keeps the ground velocity while grounded, adds the desired velocity
 // (usually horizontal), jumps when grounded and jumpSpeed > 0, then runs ExtendedUpdate
-// (stick to floor + walk stairs; pass 0 to disable either).
-HL_PRIM int HL_NAME(char_update)( jolt_char *c, double dt, double vx, double vy, double vz, double jumpSpeed, double stepUp, double stickDown ) {
+// (stick to floor + walk stairs, see char_set_steps).
+HL_PRIM int HL_NAME(char_update)( jolt_char *c, double dt, double vx, double vy, double vz, double jumpSpeed ) {
 	CHECK_CHAR(c);
 	jolt_world *w = c->world;
 	CharacterVirtual *ch = c->character;
@@ -762,8 +785,8 @@ HL_PRIM int HL_NAME(char_update)( jolt_char *c, double dt, double vx, double vy,
 	ch->SetLinearVelocity(nv);
 
 	CharacterVirtual::ExtendedUpdateSettings us;
-	us.mStickToFloorStepDown = up * -(float)stickDown;
-	us.mWalkStairsStepUp = up * (float)stepUp;
+	us.mStickToFloorStepDown = up * -c->stick_down;
+	us.mWalkStairsStepUp = up * c->step_up;
 	us.mWalkStairsMinStepForward = 0.05f;
 	us.mWalkStairsStepForwardTest = 0.2f;
 	ch->ExtendedUpdate((float)dt, gravity, us,
@@ -840,24 +863,24 @@ DEFINE_PRIM(_SHAPE, shape_sphere, _F64 _F64);
 DEFINE_PRIM(_SHAPE, shape_capsule, _F64 _F64 _F64 _I32);
 DEFINE_PRIM(_SHAPE, shape_convex_hull, _BYTES _I32 _F64 _F64);
 DEFINE_PRIM(_SHAPE, shape_mesh, _BYTES _I32 _BYTES _I32);
-DEFINE_PRIM(_SHAPE, shape_offset, _SHAPE _F64 _F64 _F64 _F64 _F64 _F64 _F64);
+DEFINE_PRIM(_SHAPE, shape_offset, _SHAPE _BYTES);
 DEFINE_PRIM(_VOID, shape_release, _SHAPE);
 DEFINE_PRIM(_VOID, shape_get_bounds, _SHAPE _BYTES);
 DEFINE_PRIM(_F64, shape_get_volume, _SHAPE);
 
-DEFINE_PRIM(_I32, body_create, _WORLD _SHAPE _I32 _I32 _F64 _F64 _F64 _F64 _F64 _F64 _F64 _F64 _F64 _I32);
+DEFINE_PRIM(_I32, body_create, _WORLD _SHAPE _I32 _I32 _I32 _BYTES);
 DEFINE_PRIM(_VOID, body_remove, _WORLD _I32);
 DEFINE_PRIM(_BOOL, body_is_valid, _WORLD _I32);
 DEFINE_PRIM(_VOID, body_get_transform, _WORLD _I32 _BYTES);
 DEFINE_PRIM(_VOID, body_get_velocity, _WORLD _I32 _BYTES);
 DEFINE_PRIM(_VOID, body_set_position, _WORLD _I32 _F64 _F64 _F64 _BOOL);
 DEFINE_PRIM(_VOID, body_set_rotation, _WORLD _I32 _F64 _F64 _F64 _F64 _BOOL);
-DEFINE_PRIM(_VOID, body_set_transform, _WORLD _I32 _F64 _F64 _F64 _F64 _F64 _F64 _F64 _BOOL);
+DEFINE_PRIM(_VOID, body_set_transform, _WORLD _I32 _BYTES _BOOL);
 DEFINE_PRIM(_VOID, body_set_linear_velocity, _WORLD _I32 _F64 _F64 _F64);
 DEFINE_PRIM(_VOID, body_set_angular_velocity, _WORLD _I32 _F64 _F64 _F64);
 DEFINE_PRIM(_VOID, body_add_impulse, _WORLD _I32 _F64 _F64 _F64);
 DEFINE_PRIM(_VOID, body_add_force, _WORLD _I32 _F64 _F64 _F64);
-DEFINE_PRIM(_VOID, body_move_kinematic, _WORLD _I32 _F64 _F64 _F64 _F64 _F64 _F64 _F64 _F64);
+DEFINE_PRIM(_VOID, body_move_kinematic, _WORLD _I32 _BYTES _F64);
 DEFINE_PRIM(_VOID, body_activate, _WORLD _I32);
 DEFINE_PRIM(_VOID, body_deactivate, _WORLD _I32);
 DEFINE_PRIM(_BOOL, body_is_active, _WORLD _I32);
@@ -865,9 +888,10 @@ DEFINE_PRIM(_VOID, body_set_friction, _WORLD _I32 _F64);
 DEFINE_PRIM(_VOID, body_set_restitution, _WORLD _I32 _F64);
 DEFINE_PRIM(_VOID, body_set_gravity_factor, _WORLD _I32 _F64);
 
-DEFINE_PRIM(_CHAR, char_create, _WORLD _F64 _F64 _F64 _F64 _F64 _F64 _F64 _F64 _F64 _I32);
+DEFINE_PRIM(_CHAR, char_create, _WORLD _I32 _BYTES);
+DEFINE_PRIM(_VOID, char_set_steps, _CHAR _F64 _F64);
 DEFINE_PRIM(_VOID, char_destroy, _CHAR);
-DEFINE_PRIM(_I32, char_update, _CHAR _F64 _F64 _F64 _F64 _F64 _F64 _F64);
+DEFINE_PRIM(_I32, char_update, _CHAR _F64 _F64 _F64 _F64 _F64);
 DEFINE_PRIM(_VOID, char_get, _CHAR _BYTES);
 DEFINE_PRIM(_VOID, char_get_ground, _CHAR _BYTES);
 DEFINE_PRIM(_VOID, char_set_position, _CHAR _F64 _F64 _F64);

@@ -70,7 +70,15 @@ class Shape {
 	/** `inner` translated by (x, y, z) and rotated by `rotation` (identity if null) in body space. **/
 	public static function offset(inner:Shape, x:Float, y:Float, z:Float, ?rotation:Quat):Shape {
 		var q = rotation == null ? new Quat() : rotation;
-		return new Shape(Native.shapeOffset(inner.handle, x, y, z, q.x, q.y, q.z, q.w));
+		var t = new hl.Bytes(28);
+		t.setF32(0, x);
+		t.setF32(4, y);
+		t.setF32(8, z);
+		t.setF32(12, q.x);
+		t.setF32(16, q.y);
+		t.setF32(20, q.z);
+		t.setF32(24, q.w);
+		return new Shape(Native.shapeOffset(inner.handle, t));
 	}
 
 	/** Releases this handle's native reference now instead of waiting for the GC. **/

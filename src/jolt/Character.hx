@@ -36,10 +36,22 @@ class Character {
 		var s:CharacterSettings = settings == null ? {} : settings;
 		this.world = world;
 		this.settings = s;
-		handle = Native.charCreate(world.handle, s.x, s.y, s.z, s.radius, s.height, s.maxSlopeAngle, s.maxStrength, s.padding,
-			s.predictiveContactDistance, s.layer);
+		var p = new hl.Bytes(44);
+		var values = [
+			s.x, s.y, s.z, s.radius, s.height, s.maxSlopeAngle, s.maxStrength, s.padding, s.predictiveContactDistance, s.stepUp, s.stickToFloor
+		];
+		for (i in 0...values.length)
+			p.setF32(i * 4, values[i]);
+		handle = Native.charCreate(world.handle, s.layer, p);
 		buf = new hl.Bytes(32);
 		refresh();
+	}
+
+	/** Changes the stair height and stick-to-floor distance used by `update` (0 disables either). **/
+	public function setStepSettings(stepUp:Float, stickToFloor:Float):Void {
+		settings.stepUp = stepUp;
+		settings.stickToFloor = stickToFloor;
+		Native.charSetSteps(handle, stepUp, stickToFloor);
 	}
 
 	/**
@@ -48,7 +60,7 @@ class Character {
 		on the ground. Returns the new ground state and refreshes the state fields.
 	**/
 	public function update(dt:Float, vx:Float, vy:Float, vz:Float, jumpSpeed = 0.):GroundState {
-		Native.charUpdate(handle, dt, vx, vy, vz, jumpSpeed, settings.stepUp, settings.stickToFloor);
+		Native.charUpdate(handle, dt, vx, vy, vz, jumpSpeed);
 		refresh();
 		return groundState;
 	}

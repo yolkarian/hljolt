@@ -17,6 +17,8 @@ typedef CharacterHandle = hl.Abstract<"jolt_char">;
 	Raw bindings to `jolt.hdll`. Prefer the typed wrappers (`World`, `Shape`, `Body`, `Character`);
 	these are public for bulk/low-level use. Vectors are passed as separate floats, results are
 	written into caller-provided `hl.Bytes` buffers (Float32/Int32 slots, see each function).
+	No native takes more than 6 float arguments (the x86-64 System V JIT of HashLink <= 1.16 passes
+	only 6 floats in registers): larger parameter sets are Float32 blocks in an `hl.Bytes`.
 **/
 class Native {
 	// ---------------------------------------------------------------- world
@@ -49,14 +51,16 @@ class Native {
 	@:hlNative("jolt", "shape_convex_hull") public static function shapeConvexHull(points:hl.Bytes, n:Int, convexRadius:Float, density:Float):ShapeHandle return null;
 	/** verts: Float32 x, y, z per vertex; idx: Int32 i0, i1, i2 per triangle. **/
 	@:hlNative("jolt", "shape_mesh") public static function shapeMesh(verts:hl.Bytes, nverts:Int, idx:hl.Bytes, ntris:Int):ShapeHandle return null;
-	@:hlNative("jolt", "shape_offset") public static function shapeOffset(inner:ShapeHandle, px:Float, py:Float, pz:Float, qx:Float, qy:Float, qz:Float, qw:Float):ShapeHandle return null;
+	/** transform: Float32[7] = x, y, z, qx, qy, qz, qw. **/
+	@:hlNative("jolt", "shape_offset") public static function shapeOffset(inner:ShapeHandle, transform:hl.Bytes):ShapeHandle return null;
 	@:hlNative("jolt", "shape_release") public static function shapeRelease(s:ShapeHandle):Void {}
 	/** out: Float32[6] = min xyz, max xyz. **/
 	@:hlNative("jolt", "shape_get_bounds") public static function shapeGetBounds(s:ShapeHandle, out:hl.Bytes):Void {}
 	@:hlNative("jolt", "shape_get_volume") public static function shapeGetVolume(s:ShapeHandle):Float return 0;
 
 	// ---------------------------------------------------------------- bodies
-	@:hlNative("jolt", "body_create") public static function bodyCreate(w:WorldHandle, shape:ShapeHandle, motion:Int, layer:Int, px:Float, py:Float, pz:Float, qx:Float, qy:Float, qz:Float, qw:Float, friction:Float, restitution:Float, flags:Int):Int return 0;
+	/** flags: 1 sensor, 2 no sleeping, 4 don't activate, 8 CCD; params: Float32[9] = x, y, z, qx, qy, qz, qw, friction, restitution. **/
+	@:hlNative("jolt", "body_create") public static function bodyCreate(w:WorldHandle, shape:ShapeHandle, motion:Int, layer:Int, flags:Int, params:hl.Bytes):Int return 0;
 	@:hlNative("jolt", "body_remove") public static function bodyRemove(w:WorldHandle, id:Int):Void {}
 	@:hlNative("jolt", "body_is_valid") public static function bodyIsValid(w:WorldHandle, id:Int):Bool return false;
 	/** out: Float32[7] = x, y, z, qx, qy, qz, qw. **/
@@ -65,12 +69,14 @@ class Native {
 	@:hlNative("jolt", "body_get_velocity") public static function bodyGetVelocity(w:WorldHandle, id:Int, out:hl.Bytes):Void {}
 	@:hlNative("jolt", "body_set_position") public static function bodySetPosition(w:WorldHandle, id:Int, x:Float, y:Float, z:Float, activate:Bool):Void {}
 	@:hlNative("jolt", "body_set_rotation") public static function bodySetRotation(w:WorldHandle, id:Int, qx:Float, qy:Float, qz:Float, qw:Float, activate:Bool):Void {}
-	@:hlNative("jolt", "body_set_transform") public static function bodySetTransform(w:WorldHandle, id:Int, x:Float, y:Float, z:Float, qx:Float, qy:Float, qz:Float, qw:Float, activate:Bool):Void {}
+	/** transform: Float32[7] = x, y, z, qx, qy, qz, qw. **/
+	@:hlNative("jolt", "body_set_transform") public static function bodySetTransform(w:WorldHandle, id:Int, transform:hl.Bytes, activate:Bool):Void {}
 	@:hlNative("jolt", "body_set_linear_velocity") public static function bodySetLinearVelocity(w:WorldHandle, id:Int, x:Float, y:Float, z:Float):Void {}
 	@:hlNative("jolt", "body_set_angular_velocity") public static function bodySetAngularVelocity(w:WorldHandle, id:Int, x:Float, y:Float, z:Float):Void {}
 	@:hlNative("jolt", "body_add_impulse") public static function bodyAddImpulse(w:WorldHandle, id:Int, x:Float, y:Float, z:Float):Void {}
 	@:hlNative("jolt", "body_add_force") public static function bodyAddForce(w:WorldHandle, id:Int, x:Float, y:Float, z:Float):Void {}
-	@:hlNative("jolt", "body_move_kinematic") public static function bodyMoveKinematic(w:WorldHandle, id:Int, x:Float, y:Float, z:Float, qx:Float, qy:Float, qz:Float, qw:Float, dt:Float):Void {}
+	/** transform: Float32[7] = x, y, z, qx, qy, qz, qw. **/
+	@:hlNative("jolt", "body_move_kinematic") public static function bodyMoveKinematic(w:WorldHandle, id:Int, transform:hl.Bytes, dt:Float):Void {}
 	@:hlNative("jolt", "body_activate") public static function bodyActivate(w:WorldHandle, id:Int):Void {}
 	@:hlNative("jolt", "body_deactivate") public static function bodyDeactivate(w:WorldHandle, id:Int):Void {}
 	@:hlNative("jolt", "body_is_active") public static function bodyIsActive(w:WorldHandle, id:Int):Bool return false;
@@ -79,9 +85,11 @@ class Native {
 	@:hlNative("jolt", "body_set_gravity_factor") public static function bodySetGravityFactor(w:WorldHandle, id:Int, v:Float):Void {}
 
 	// ---------------------------------------------------------------- character
-	@:hlNative("jolt", "char_create") public static function charCreate(w:WorldHandle, x:Float, y:Float, z:Float, radius:Float, height:Float, maxSlopeDeg:Float, maxStrength:Float, padding:Float, predictiveDistance:Float, layer:Int):CharacterHandle return null;
+	/** params: Float32[11] = x, y, z, radius, height, maxSlopeDeg, maxStrength, padding, predictiveContactDistance, stepUp, stickDown. **/
+	@:hlNative("jolt", "char_create") public static function charCreate(w:WorldHandle, layer:Int, params:hl.Bytes):CharacterHandle return null;
+	@:hlNative("jolt", "char_set_steps") public static function charSetSteps(c:CharacterHandle, stepUp:Float, stickDown:Float):Void {}
 	@:hlNative("jolt", "char_destroy") public static function charDestroy(c:CharacterHandle):Void {}
-	@:hlNative("jolt", "char_update") public static function charUpdate(c:CharacterHandle, dt:Float, vx:Float, vy:Float, vz:Float, jumpSpeed:Float, stepUp:Float, stickDown:Float):Int return 0;
+	@:hlNative("jolt", "char_update") public static function charUpdate(c:CharacterHandle, dt:Float, vx:Float, vy:Float, vz:Float, jumpSpeed:Float):Int return 0;
 	/** out: Float32[8] = x, y, z, vx, vy, vz, groundState (Int32), supported (Int32). **/
 	@:hlNative("jolt", "char_get") public static function charGet(c:CharacterHandle, out:hl.Bytes):Void {}
 	/** out: Float32[8] = normal xyz, ground velocity xyz, ground body id (Int32), colliding contacts (Int32). **/

@@ -77,8 +77,8 @@ class Body {
 		Native.bodySetRotation(world.handle, id, q.x, q.y, q.z, q.w, activate);
 	}
 
-	public inline function setTransform(x:Float, y:Float, z:Float, q:Quat, activate = true):Void {
-		Native.bodySetTransform(world.handle, id, x, y, z, q.x, q.y, q.z, q.w, activate);
+	public function setTransform(x:Float, y:Float, z:Float, q:Quat, activate = true):Void {
+		Native.bodySetTransform(world.handle, id, world.packTransform(x, y, z, q), activate);
 	}
 
 	/** Sets the linear velocity (m/s) and wakes the body up if needed. **/
@@ -102,8 +102,8 @@ class Body {
 	}
 
 	/** Kinematic bodies: sets velocities so the body reaches the target transform after `dt` seconds. **/
-	public inline function moveKinematic(x:Float, y:Float, z:Float, q:Quat, dt:Float):Void {
-		Native.bodyMoveKinematic(world.handle, id, x, y, z, q.x, q.y, q.z, q.w, dt);
+	public function moveKinematic(x:Float, y:Float, z:Float, q:Quat, dt:Float):Void {
+		Native.bodyMoveKinematic(world.handle, id, world.packTransform(x, y, z, q), dt);
 	}
 
 	public inline function activate():Void {

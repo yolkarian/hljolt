@@ -1,0 +1,5 @@
+# Run from this directory: haxe build.hxml && hl bin/test.hl (jolt.hdll must be loadable, see README)
+-cp .
+-lib hljolt
+-main Main
+-hl bin/test.hl

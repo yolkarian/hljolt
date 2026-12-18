@@ -1,0 +1,116 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HL_TAG: "1.16"
+  HL_VERSION: "1.16.0"
+  HAXE_VERSION: "4.3.7"
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download HashLink
+        run: |
+          curl -fsSL -o hl.tar.gz "https://github.com/HaxeFoundation/hashlink/releases/download/${HL_TAG}/hashlink-${HL_VERSION}-linux-amd64.tar.gz"
+          mkdir -p "$RUNNER_TEMP/hashlink"
+          tar xzf hl.tar.gz -C "$RUNNER_TEMP/hashlink" --strip-components=1
+          echo "HASHLINK_DIR=$RUNNER_TEMP/hashlink" >> "$GITHUB_ENV"
+
+      - name: Build jolt.hdll
+        run: |
+          cmake -S native -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j "$(nproc)"
+
+      - uses: krdlab/setup-haxe@v1
+        with:
+          haxe-version: ${{ env.HAXE_VERSION }}
+
+      - name: Test
+        run: |
+          haxelib dev hljolt .
+          cd test
+          haxe build.hxml
+          LD_LIBRARY_PATH="$HASHLINK_DIR:$GITHUB_WORKSPACE/build" "$HASHLINK_DIR/hl" bin/test.hl
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jolt-linux-x64
+          path: build/jolt.hdll
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download HashLink
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/HaxeFoundation/hashlink/releases/download/$env:HL_TAG/hashlink-$env:HL_VERSION-win.zip" -OutFile hl.zip
+          Expand-Archive hl.zip -DestinationPath "$env:RUNNER_TEMP\hashlink"
+          $dir = (Get-ChildItem "$env:RUNNER_TEMP\hashlink" -Directory | Select-Object -First 1).FullName
+          "HASHLINK_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build jolt.hdll
+        run: |
+          cmake -S native -B build -A x64
+          cmake --build build --config Release
+
+      - uses: krdlab/setup-haxe@v1
+        with:
+          haxe-version: ${{ env.HAXE_VERSION }}
+
+      - name: Test
+        shell: pwsh
+        run: |
+          haxelib dev hljolt .
+          Copy-Item build\jolt.hdll "$env:HASHLINK_DIR"
+          cd test
+          haxe build.hxml
+          & "$env:HASHLINK_DIR\hl.exe" bin/test.hl
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jolt-windows-x64
+          path: build/jolt.hdll
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          for platform in linux-x64 windows-x64; do
+            mkdir -p "pkg/$platform"
+            cp "artifacts/jolt-$platform/jolt.hdll" LICENSE THIRDPARTY.md "pkg/$platform/"
+            (cd "pkg/$platform" && zip -q "../../dist/hljolt-${GITHUB_REF_NAME}-$platform.zip" ./*)
+          done
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          generate_release_notes: true

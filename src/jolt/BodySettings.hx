@@ -24,8 +24,25 @@ class BodySettings {
 	public var friction:Float = 0.2;
 	public var restitution:Float = 0;
 
-	/** Sensor (trigger) bodies detect overlaps but produce no collision response. **/
+	/** Mass in kg; 0 = computed from the shape density. Inertia is scaled to match. **/
+	public var mass:Float = 0;
+
+	/** Velocity damping (dv/dt = -c v), Jolt default 0.05. **/
+	public var linearDamping:Float = 0.05;
+	public var angularDamping:Float = 0.05;
+
+	/** Multiplier for the world gravity (0 = floats). **/
+	public var gravityFactor:Float = 1;
+
+	/**
+		Sensor (trigger) bodies detect overlaps but produce no collision response; their overlaps are
+		reported by `World.drainContacts`. Static sensors see awake dynamic bodies and kinematic bodies
+		(e.g. a character's inner body).
+	**/
 	public var sensor:Bool = false;
+
+	/** Report contact begin/end events of this body through `World.drainContacts`. **/
+	public var reportContacts:Bool = false;
 
 	public var allowSleeping:Bool = true;
 

@@ -1,0 +1,11 @@
+# Heaps (Vulkan) + Jolt GPU interop demo: haxe demo.hxml && hl bin/demo.hl [--shot out.png] [--frames N] [--check]
+-cp .
+-lib hljolt
+-lib heaps
+-lib hlsdl
+-lib hlvk
+-D hlvk
+-D windowSize=1280x720
+-D windowTitle=hljolt GPU interop
+-main GpuDemo
+-hl bin/demo.hl

@@ -13,6 +13,23 @@ typedef ShapeHandle = hl.Abstract<"jolt_shape">;
 /** Opaque native CharacterVirtual handle (`jolt_char` in `jolt.hdll`). **/
 typedef CharacterHandle = hl.Abstract<"jolt_char">;
 
+/** Opaque native GPU compute context (`jolt_gpu` in `jolt.hdll`). **/
+typedef GpuHandle = hl.Abstract<"jolt_gpu">;
+
+/** Opaque native GPU hair (`jolt_hair` in `jolt.hdll`). **/
+typedef HairHandle = hl.Abstract<"jolt_hair">;
+
+/**
+	Vulkan handles, the same HashLink types as hlvk's `vk.Vk.Instance`, `PhysicalDevice`, `Device`,
+	`Proc` and `NativeBuffer` (a raw `VkBuffer`), so values pass between both libraries unchanged.
+**/
+typedef VkInstance = hl.Abstract<"vk_instance">;
+
+typedef VkPhysicalDevice = hl.Abstract<"vk_physical_device">;
+typedef VkDevice = hl.Abstract<"vk_device">;
+typedef VkProc = hl.Abstract<"vk_proc">;
+typedef VkNativeBuffer = hl.Abstract<"vk_native_buffer">;
+
 /**
 	Raw bindings to `jolt.hdll`. Prefer the typed wrappers (`World`, `Shape`, `Body`, `Character`);
 	these are public for bulk/low-level use. Vectors are passed as separate floats, results are
@@ -40,6 +57,11 @@ class Native {
 	@:hlNative("jolt", "world_raycast") public static function worldRaycast(w:WorldHandle, ox:Float, oy:Float, oz:Float, dx:Float, dy:Float, dz:Float, layerMask:Int, ignoreBody:Int, out:hl.Bytes):Bool return false;
 	/** ids: Int32[n]; out: Float32[7 * n] = x, y, z, qx, qy, qz, qw per body. **/
 	@:hlNative("jolt", "world_read_transforms") public static function worldReadTransforms(w:WorldHandle, ids:hl.Bytes, n:Int, out:hl.Bytes):Void {}
+	/** ids: Int32[n]; out: Float32[12 * n] = 3x4 matrix [R | t] row by row per body (hxsl `Mat3x4` packing). **/
+	@:hlNative("jolt", "world_read_matrices") public static function worldReadMatrices(w:WorldHandle, ids:hl.Bytes, n:Int, out:hl.Bytes):Void {}
+	/** out: 40 bytes per event (see `ContactEvent`); copies and removes up to `max` pending events, returns the count. **/
+	@:hlNative("jolt", "world_read_contacts") public static function worldReadContacts(w:WorldHandle, out:hl.Bytes, max:Int):Int return 0;
+	@:hlNative("jolt", "world_take_dropped_contacts") public static function worldTakeDroppedContacts(w:WorldHandle):Int return 0;
 	@:hlNative("jolt", "mem_now") public static function memNow():Float return 0;
 	@:hlNative("jolt", "mem_peak") public static function memPeak():Float return 0;
 
@@ -53,13 +75,20 @@ class Native {
 	@:hlNative("jolt", "shape_mesh") public static function shapeMesh(verts:hl.Bytes, nverts:Int, idx:hl.Bytes, ntris:Int):ShapeHandle return null;
 	/** transform: Float32[7] = x, y, z, qx, qy, qz, qw. **/
 	@:hlNative("jolt", "shape_offset") public static function shapeOffset(inner:ShapeHandle, transform:hl.Bytes):ShapeHandle return null;
+	/** transforms: Float32[7] per part = x, y, z, qx, qy, qz, qw. **/
+	@:hlNative("jolt", "shape_compound") public static function shapeCompound(parts:hl.NativeArray<ShapeHandle>, transforms:hl.Bytes):ShapeHandle return null;
 	@:hlNative("jolt", "shape_release") public static function shapeRelease(s:ShapeHandle):Void {}
 	/** out: Float32[6] = min xyz, max xyz. **/
 	@:hlNative("jolt", "shape_get_bounds") public static function shapeGetBounds(s:ShapeHandle, out:hl.Bytes):Void {}
+	/** out: Float32[3] = center of mass in shape space. **/
+	@:hlNative("jolt", "shape_get_center_of_mass") public static function shapeGetCenterOfMass(s:ShapeHandle, out:hl.Bytes):Void {}
 	@:hlNative("jolt", "shape_get_volume") public static function shapeGetVolume(s:ShapeHandle):Float return 0;
 
 	// ---------------------------------------------------------------- bodies
-	/** flags: 1 sensor, 2 no sleeping, 4 don't activate, 8 CCD; params: Float32[9] = x, y, z, qx, qy, qz, qw, friction, restitution. **/
+	/**
+		flags: 1 sensor, 2 no sleeping, 4 don't activate, 8 CCD, 16 report contacts; params: Float32[13] = x, y, z, qx, qy, qz, qw,
+		friction, restitution, mass (<= 0: from density), linearDamping, angularDamping, gravityFactor.
+	**/
 	@:hlNative("jolt", "body_create") public static function bodyCreate(w:WorldHandle, shape:ShapeHandle, motion:Int, layer:Int, flags:Int, params:hl.Bytes):Int return 0;
 	@:hlNative("jolt", "body_remove") public static function bodyRemove(w:WorldHandle, id:Int):Void {}
 	@:hlNative("jolt", "body_is_valid") public static function bodyIsValid(w:WorldHandle, id:Int):Bool return false;
@@ -83,10 +112,18 @@ class Native {
 	@:hlNative("jolt", "body_set_friction") public static function bodySetFriction(w:WorldHandle, id:Int, v:Float):Void {}
 	@:hlNative("jolt", "body_set_restitution") public static function bodySetRestitution(w:WorldHandle, id:Int, v:Float):Void {}
 	@:hlNative("jolt", "body_set_gravity_factor") public static function bodySetGravityFactor(w:WorldHandle, id:Int, v:Float):Void {}
+	@:hlNative("jolt", "body_get_motion_type") public static function bodyGetMotionType(w:WorldHandle, id:Int):Int return 0;
+	@:hlNative("jolt", "body_set_motion_type") public static function bodySetMotionType(w:WorldHandle, id:Int, motion:Int, activate:Bool):Void {}
+	@:hlNative("jolt", "body_set_report_contacts") public static function bodySetReportContacts(w:WorldHandle, id:Int, report:Bool):Void {}
 
 	// ---------------------------------------------------------------- character
-	/** params: Float32[11] = x, y, z, radius, height, maxSlopeDeg, maxStrength, padding, predictiveContactDistance, stepUp, stickDown. **/
-	@:hlNative("jolt", "char_create") public static function charCreate(w:WorldHandle, layer:Int, params:hl.Bytes):CharacterHandle return null;
+	/**
+		innerBodyLayer: layer of the kinematic inner body (< 0: none);
+		params: Float32[11] = x, y, z, radius, height, maxSlopeDeg, maxStrength, padding, predictiveContactDistance, stepUp, stickDown.
+	**/
+	@:hlNative("jolt", "char_create") public static function charCreate(w:WorldHandle, layer:Int, innerBodyLayer:Int, params:hl.Bytes):CharacterHandle return null;
+	/** Body id of the inner body, -1 if none. **/
+	@:hlNative("jolt", "char_get_inner_body") public static function charGetInnerBody(c:CharacterHandle):Int return 0;
 	@:hlNative("jolt", "char_set_steps") public static function charSetSteps(c:CharacterHandle, stepUp:Float, stickDown:Float):Void {}
 	@:hlNative("jolt", "char_destroy") public static function charDestroy(c:CharacterHandle):Void {}
 	@:hlNative("jolt", "char_update") public static function charUpdate(c:CharacterHandle, dt:Float, vx:Float, vy:Float, vz:Float, jumpSpeed:Float):Int return 0;
@@ -96,4 +133,30 @@ class Native {
 	@:hlNative("jolt", "char_get_ground") public static function charGetGround(c:CharacterHandle, out:hl.Bytes):Void {}
 	@:hlNative("jolt", "char_set_position") public static function charSetPosition(c:CharacterHandle, x:Float, y:Float, z:Float):Void {}
 	@:hlNative("jolt", "char_set_velocity") public static function charSetVelocity(c:CharacterHandle, x:Float, y:Float, z:Float):Void {}
+
+	// ---------------------------------------------------------------- GPU (jolt.hdll built with HLJOLT_GPU=ON, otherwise these throw)
+	@:hlNative("jolt", "gpu_supported") public static function gpuSupported():Bool return false;
+	@:hlNative("jolt", "gpu_create_shared") public static function gpuCreateShared(instance:VkInstance, physicalDevice:VkPhysicalDevice, getInstanceProcAddr:VkProc,
+		getDeviceProcAddr:VkProc, device:VkDevice, queueFamily:Int):GpuHandle return null;
+	@:hlNative("jolt", "gpu_create_standalone") public static function gpuCreateStandalone():GpuHandle return null;
+	@:hlNative("jolt", "gpu_dispose") public static function gpuDispose(g:GpuHandle):Void {}
+	@:hlNative("jolt", "gpu_execute") public static function gpuExecute(g:GpuHandle):Void {}
+	@:hlNative("jolt", "gpu_wait") public static function gpuWait(g:GpuHandle):Void {}
+
+	/**
+		vertices: Float32 xyz per vertex; counts: Int32 vertices per strand; params: Float32[18] = x, y, z, qx, qy, qz, qw,
+		simulatedFraction, radius, linearDamping, angularDamping, friction, bendCompliance, stretchCompliance, gravityFactor,
+		globalPose, collision (0/1), iterationsPerSecond (0 = default).
+	**/
+	@:hlNative("jolt", "hair_create") public static function hairCreate(g:GpuHandle, w:WorldHandle, layer:Int, vertices:hl.Bytes, nverts:Int, counts:hl.Bytes,
+		nstrands:Int, params:hl.Bytes):HairHandle return null;
+	@:hlNative("jolt", "hair_destroy") public static function hairDestroy(h:HairHandle):Void {}
+	/** transform: Float32[7] = x, y, z, qx, qy, qz, qw. **/
+	@:hlNative("jolt", "hair_set_transform") public static function hairSetTransform(h:HairHandle, transform:hl.Bytes):Void {}
+	@:hlNative("jolt", "hair_teleport") public static function hairTeleport(h:HairHandle):Void {}
+	@:hlNative("jolt", "hair_update") public static function hairUpdate(h:HairHandle, dt:Float):Void {}
+	@:hlNative("jolt", "hair_render_vertex_count") public static function hairRenderVertexCount(h:HairHandle):Int return 0;
+	@:hlNative("jolt", "hair_render_buffer") public static function hairRenderBuffer(h:HairHandle):VkNativeBuffer return null;
+	/** out: Float32 xyz per render vertex. **/
+	@:hlNative("jolt", "hair_read_render_positions") public static function hairReadRenderPositions(h:HairHandle, out:hl.Bytes):Void {}
 }

@@ -28,6 +28,14 @@ class CharacterSettings {
 	/** Object layer used to filter what the character collides with. **/
 	public var layer:Int = Layers.MOVING;
 
+	/**
+		Layer of an optional kinematic inner body that follows the capsule (-1 = none). With it,
+		raycasts hit the character (pass `Character.body` as `ignore` for the player's own camera rays)
+		and sensors report it. It also pushes dynamic bodies on layers it collides with, so give it a
+		layer that does not collide with props if the character's own pushing is enough.
+	**/
+	public var innerBodyLayer:Int = -1;
+
 	/** Maximum stair height climbed automatically (0 disables stair walking). **/
 	public var stepUp:Float = 0.3;
 

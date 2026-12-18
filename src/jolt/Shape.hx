@@ -45,6 +45,35 @@ class Shape {
 	}
 
 	/**
+		A sphere approximated by a convex hull (`segments` around, `segments / 2` rings). GPU hair
+		(`jolt.gpu.Hair`) only collides with convex hulls, so bodies that should push strands need hull
+		shapes (or compounds of them) instead of `sphere`, `box` or `capsule`.
+	**/
+	public static function convexSphere(radius:Float, segments = 16, density = 1000.):Shape {
+		var rings = segments >> 1;
+		var n = (rings - 1) * segments + 2;
+		var b = new hl.Bytes(n * 12);
+		var k = 0;
+		inline function add(x:Float, y:Float, z:Float) {
+			b.setF32(k, x);
+			b.setF32(k + 4, y);
+			b.setF32(k + 8, z);
+			k += 12;
+		}
+		add(0, 0, radius);
+		add(0, 0, -radius);
+		for (r in 1...rings) {
+			var t = Math.PI * r / rings;
+			var z = Math.cos(t) * radius, rr = Math.sin(t) * radius;
+			for (s in 0...segments) {
+				var a = Math.PI * 2 * s / segments;
+				add(Math.cos(a) * rr, Math.sin(a) * rr, z);
+			}
+		}
+		return convexHull(b, n, density, Math.min(0.05, radius * 0.25));
+	}
+
+	/**
 		Static triangle mesh. `vertices` holds `vertexCount` Float32 x, y, z triplets, `indices` holds
 		`triangleCount` Int32 i0, i1, i2 triplets, counter-clockwise when seen from the front side.
 		The data is copied; degenerate and duplicate triangles are removed. Mesh shapes can only be
@@ -81,6 +110,29 @@ class Shape {
 		return new Shape(Native.shapeOffset(inner.handle, t));
 	}
 
+	/**
+		Static compound shape: every part is placed by its own offset/rotation in body space, e.g.
+		`Shape.compound([{shape: seat, z: 0.45}, {shape: back, y: -0.2, z: 0.8}])` for a chair. The
+		parts may be shared with other shapes and disposed afterwards.
+	**/
+	public static function compound(parts:Array<CompoundPart>):Shape {
+		var handles = new hl.NativeArray<ShapeHandle>(parts.length);
+		var t = new hl.Bytes(parts.length * 28 + 4);
+		for (i in 0...parts.length) {
+			var p = parts[i];
+			handles[i] = p.shape.handle;
+			var o = i * 28;
+			t.setF32(o, p.x);
+			t.setF32(o + 4, p.y);
+			t.setF32(o + 8, p.z);
+			t.setF32(o + 12, p.qx);
+			t.setF32(o + 16, p.qy);
+			t.setF32(o + 20, p.qz);
+			t.setF32(o + 24, p.qw);
+		}
+		return new Shape(Native.shapeCompound(handles, t));
+	}
+
 	/** Releases this handle's native reference now instead of waiting for the GC. **/
 	public function dispose():Void {
 		if (handle != null) {
@@ -89,12 +141,22 @@ class Shape {
 		}
 	}
 
-	/** Local-space bounding box: `min` and `max` are filled in. **/
+	/**
+		Bounding box relative to the shape's center of mass (Jolt centers compound and offset shapes on
+		it; add `getCenterOfMass` for body space): `min` and `max` are filled in.
+	**/
 	public function getBounds(min:Vec3, max:Vec3):Void {
 		var b = new hl.Bytes(24);
 		Native.shapeGetBounds(handle, b);
 		min.set(b.getF32(0), b.getF32(4), b.getF32(8));
 		max.set(b.getF32(12), b.getF32(16), b.getF32(20));
+	}
+
+	/** Center of mass in body space (the origin for centered primitives). **/
+	public function getCenterOfMass(?out:Vec3):Vec3 {
+		var b = new hl.Bytes(12);
+		Native.shapeGetCenterOfMass(handle, b);
+		return (out == null ? new Vec3() : out).set(b.getF32(0), b.getF32(4), b.getF32(8));
 	}
 
 	/** Volume in m^3 (0 for meshes). **/

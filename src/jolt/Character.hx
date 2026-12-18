@@ -27,6 +27,14 @@ class Character {
 
 	public var groundState(default, null):GroundState = InAir;
 
+	/**
+		The kinematic inner body (see `CharacterSettings.innerBodyLayer`), null if none. It follows the
+		capsule on every `update`: only read from it. It is not registered in the world (`World.getBody`
+		returns null for its id, so that the world does not keep dropped characters alive): compare ids,
+		e.g. `event.other(door.id) == player.body.id`.
+	**/
+	public var body(default, null):Null<Body>;
+
 	/** True when standing on something that supports the character (`OnGround` or `OnSteepGround`). **/
 	public var supported(default, null):Bool = false;
 
@@ -42,7 +50,10 @@ class Character {
 		];
 		for (i in 0...values.length)
 			p.setF32(i * 4, values[i]);
-		handle = Native.charCreate(world.handle, s.layer, p);
+		handle = Native.charCreate(world.handle, s.layer, s.innerBodyLayer, p);
+		var id = Native.charGetInnerBody(handle);
+		if (id != -1)
+			body = @:privateAccess new Body(world, id, null, true);
 		buf = new hl.Bytes(32);
 		refresh();
 	}
@@ -107,8 +118,9 @@ class Character {
 		return buf.getI32(24);
 	}
 
-	/** Frees the native character (also done by `World.destroy` and the GC). **/
+	/** Frees the native character and its inner body (also done by `World.destroy` and the GC). **/
 	public function destroy():Void {
 		Native.charDestroy(handle);
+		body = null;
 	}
 }

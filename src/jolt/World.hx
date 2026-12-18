@@ -19,6 +19,8 @@ class World {
 	@:allow(jolt) var scratch:hl.Bytes;
 
 	var bodies:Map<Int, Body> = new Map();
+	var contactBuf:hl.Bytes;
+	var contactEvent:ContactEvent;
 
 	public function new(?settings:WorldSettings) {
 		var s:WorldSettings = settings == null ? {} : settings;
@@ -84,7 +86,7 @@ class World {
 	public function createBody(shape:Shape, ?settings:BodySettings):Body {
 		var s:BodySettings = settings == null ? {} : settings;
 		var layer = s.layer >= 0 ? s.layer : (s.motion == Static ? Layers.STATIC : Layers.MOVING);
-		var flags = (s.sensor ? 1 : 0) | (s.allowSleeping ? 0 : 2) | (s.activate ? 0 : 4) | (s.ccd ? 8 : 0);
+		var flags = (s.sensor ? 1 : 0) | (s.allowSleeping ? 0 : 2) | (s.activate ? 0 : 4) | (s.ccd ? 8 : 0) | (s.reportContacts ? 16 : 0);
 		var p = scratch;
 		p.setF32(0, s.x);
 		p.setF32(4, s.y);
@@ -95,8 +97,12 @@ class World {
 		p.setF32(24, s.qw);
 		p.setF32(28, s.friction);
 		p.setF32(32, s.restitution);
+		p.setF32(36, s.mass);
+		p.setF32(40, s.linearDamping);
+		p.setF32(44, s.angularDamping);
+		p.setF32(48, s.gravityFactor);
 		var id = Native.bodyCreate(handle, shape.handle, s.motion, layer, flags, p);
-		var b = new Body(this, id, s.userData);
+		var b = new Body(this, id, s.userData, false);
 		bodies.set(id, b);
 		return b;
 	}
@@ -114,8 +120,12 @@ class World {
 		return p;
 	}
 
-	/** Removes and destroys a body. **/
+	/** Removes and destroys a body of this world. **/
 	public function removeBody(b:Body):Void {
+		if (b.world != this)
+			throw "jolt: body belongs to another world";
+		if (b.characterOwned)
+			throw "jolt: a character's inner body is removed by Character.destroy";
 		if (bodies.remove(b.id) && alive)
 			Native.bodyRemove(handle, b.id);
 	}
@@ -152,6 +162,49 @@ class World {
 	**/
 	public inline function readTransforms(ids:hl.Bytes, count:Int, out:hl.Bytes):Void {
 		Native.worldReadTransforms(handle, ids, count, out);
+	}
+
+	/**
+		Bulk matrix read: `out` receives 12 Float32 per body, the affine matrix [R | t] row by row
+		(r00 r01 r02 tx, r10 r11 r12 ty, r20 r21 r22 tz). This is how hxsl packs a `Mat3x4` (the
+		absolute position of a Heaps object), so the block can be uploaded as GPU instance data as is.
+	**/
+	public inline function readMatrices(ids:hl.Bytes, count:Int, out:hl.Bytes):Void {
+		Native.worldReadMatrices(handle, ids, count, out);
+	}
+
+	/**
+		Calls `f` for every contact begin/end event since the last call and returns the number of
+		events. Steps come in order; within one `step` events are grouped by body pair (ascending ids)
+		and each pair's events are in time order. Events are reported for body pairs where one body is a
+		sensor or was created with `reportContacts` (see `BodySettings`). `f` receives the same
+		`ContactEvent` instance every time: copy what you keep. World methods (e.g. `removeBody`) may be
+		called from `f`.
+	**/
+	public function drainContacts(f:ContactEvent->Void):Int {
+		if (contactBuf == null) {
+			contactBuf = new hl.Bytes(ContactEvent.SIZE * 64);
+			contactEvent = new ContactEvent();
+		}
+		var total = 0;
+		while (true) {
+			var n = Native.worldReadContacts(handle, contactBuf, 64);
+			for (i in 0...n) {
+				contactEvent.read(contactBuf, i * ContactEvent.SIZE);
+				f(contactEvent);
+			}
+			total += n;
+			if (n < 64)
+				return total;
+		}
+	}
+
+	/**
+		Number of contact events discarded since the last call because more than 65536 events were
+		waiting (`drainContacts` was not called often enough).
+	**/
+	public inline function takeDroppedContacts():Int {
+		return Native.worldTakeDroppedContacts(handle);
 	}
 
 	/** Bodies in the world (including characters' inner bodies, if any). **/

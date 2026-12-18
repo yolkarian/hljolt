@@ -1,0 +1,64 @@
+package jolt;
+
+/**
+	A contact begin/end event between two bodies, see `World.drainContacts`.
+
+	A pair begins touching when its first contact point appears and ends when its last one is gone.
+	Contacts also end when one of the bodies falls asleep or is removed (the end event then arrives
+	during the next `World.step`). Static sensors only detect awake (active) bodies; use a kinematic
+	sensor with `allowSleeping: false` to keep detecting sleeping ones.
+**/
+class ContactEvent {
+	/** Size of one event in the native buffer (bytes). **/
+	public static inline var SIZE = 40;
+
+	/** True when the bodies started touching, false when they stopped. **/
+	public var begin:Bool = false;
+
+	/** Native body ids, `body1 < body2` (unsigned). See `World.getBody`. **/
+	public var body1:Int = -1;
+	public var body2:Int = -1;
+
+	/** Begin only: world-space contact point (one of the touching sub-shape pairs). **/
+	public var x:Float = 0;
+	public var y:Float = 0;
+	public var z:Float = 0;
+
+	/** Begin only: contact normal pointing from body1 towards body2. **/
+	public var nx:Float = 0;
+	public var ny:Float = 0;
+	public var nz:Float = 0;
+
+	/** Begin only: speed (m/s) at which the bodies approached along the normal, e.g. for impact sounds. **/
+	public var speed:Float = 0;
+
+	public function new() {}
+
+	/** True when `id` is one of the two bodies. **/
+	public inline function involves(id:Int):Bool {
+		return body1 == id || body2 == id;
+	}
+
+	/** The body paired with `id` (which must be one of the two). **/
+	public inline function other(id:Int):Int {
+		return body1 == id ? body2 : body1;
+	}
+
+	@:allow(jolt.World)
+	function read(b:hl.Bytes, pos:Int):Void {
+		begin = b.getI32(pos) == 1;
+		body1 = b.getI32(pos + 4);
+		body2 = b.getI32(pos + 8);
+		x = b.getF32(pos + 12);
+		y = b.getF32(pos + 16);
+		z = b.getF32(pos + 20);
+		nx = b.getF32(pos + 24);
+		ny = b.getF32(pos + 28);
+		nz = b.getF32(pos + 32);
+		speed = b.getF32(pos + 36);
+	}
+
+	public function toString():String {
+		return begin ? 'ContactEvent(begin $body1-$body2 at ($x, $y, $z) n=($nx, $ny, $nz) speed=$speed)' : 'ContactEvent(end $body1-$body2)';
+	}
+}

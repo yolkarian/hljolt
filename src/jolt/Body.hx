@@ -17,11 +17,15 @@ class Body {
 	/** Free slot for user data (not touched by hljolt). **/
 	public var userData:Dynamic;
 
+	/** True for a character's inner body (owned by the `Character`, see `CharacterSettings.innerBodyLayer`). **/
+	public var characterOwned(default, null):Bool;
+
 	@:allow(jolt.World)
-	function new(world:World, id:Int, userData:Dynamic) {
+	function new(world:World, id:Int, userData:Dynamic, characterOwned:Bool) {
 		this.world = world;
 		this.id = id;
 		this.userData = userData;
+		this.characterOwned = characterOwned;
 	}
 
 	/** True until removed (or the world is destroyed). **/
@@ -132,5 +136,27 @@ class Body {
 	/** Multiplier for the world gravity on this body (1 = normal, 0 = floats). **/
 	public inline function setGravityFactor(v:Float):Void {
 		Native.bodySetGravityFactor(world.handle, id, v);
+	}
+
+	public var motionType(get, never):MotionType;
+
+	inline function get_motionType():MotionType {
+		return cast Native.bodyGetMotionType(world.handle, id);
+	}
+
+	/**
+		Switches between `Dynamic` and `Kinematic` (e.g. while the player carries the body). Bodies
+		created `Static` cannot become kinematic or dynamic (throws).
+	**/
+	public inline function setMotionType(m:MotionType, activate = true):Void {
+		Native.bodySetMotionType(world.handle, id, m, activate);
+	}
+
+	/**
+		Enables/disables contact events for this body, see `World.drainContacts`. Contacts that already
+		exist when reporting is enabled give no events: the pair begins with its next new contact point.
+	**/
+	public inline function setReportContacts(report:Bool):Void {
+		Native.bodySetReportContacts(world.handle, id, report);
 	}
 }

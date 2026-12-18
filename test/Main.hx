@@ -376,6 +376,262 @@ class Main {
 		yup.destroy();
 	}
 
+	static function testContactsAndFeatures() {
+		Sys.println("6) contacts, sensors, compound, motion type, inner body, matrices, handles");
+		var dt = 1 / 60;
+		var world = new World({threads: 2, numLayers: 3});
+		var floor = world.createBody(Shape.box(20, 20, 0.5, 1000, 0), {motion: Static, z: -0.5});
+
+		// disposed shapes throw instead of crashing
+		var gone = Shape.box(0.5, 0.5, 0.5);
+		gone.dispose();
+		var threw = false;
+		try
+			world.createBody(gone)
+		catch (e:Dynamic)
+			threw = true;
+		check(threw, "creating a body with a disposed shape throws");
+		threw = false;
+		try
+			gone.volume
+		catch (e:Dynamic)
+			threw = true;
+		check(threw, "reading a disposed shape throws");
+		threw = false;
+		try
+			Shape.offset(gone, 0, 0, 1)
+		catch (e:Dynamic)
+			threw = true;
+		check(threw, "offsetting a disposed shape throws");
+
+		// contact events: a box dropped from 1.25 m hits the floor at ~4.95 m/s
+		var crate = world.createBody(Shape.box(0.25, 0.25, 0.25, 1000, 0), {z: 1.5, reportContacts: true});
+		var begins = [], ends = [];
+		function collect(e:ContactEvent) {
+			if (e.begin)
+				begins.push({a: e.body1, b: e.body2, nz: e.nz, z: e.z, speed: e.speed});
+			else
+				ends.push({a: e.body1, b: e.body2});
+		}
+		for (f in 0...90) {
+			world.step(dt);
+			world.drainContacts(collect);
+		}
+		var hit = begins.length > 0 ? begins[0] : null;
+		check(begins.length == 1 && hit.a == floor.id && hit.b == crate.id, 'one begin event floor-crate (${begins.length})');
+		check(hit != null && near(hit.nz, 1, 1e-3) && near(hit.z, 0, 0.05), 'contact normal +z from floor to crate at the floor ($hit)');
+		check(hit != null && hit.speed > 4.5 && hit.speed < 5.5, 'impact speed ~4.95 m/s (${hit == null ? -1 : r(hit.speed)})');
+		crate.setPosition(5, 5, 3);
+		for (f in 0...5) {
+			world.step(dt);
+			world.drainContacts(collect);
+		}
+		check(ends.length == 1 && ends[0].a == floor.id && ends[0].b == crate.id, 'end event after lifting the crate (${ends.length})');
+		var quiet = world.createBody(Shape.box(0.25, 0.25, 0.25), {x: -5, z: 0.3});
+		for (f in 0...30)
+			world.step(dt);
+		check(world.drainContacts(collect) == 0, "bodies without reportContacts produce no events");
+
+		// sensor: a sphere falling through a static trigger volume
+		var trigger = world.createBody(Shape.box(1, 1, 0.5), {motion: Static, x: 3, z: 3, sensor: true});
+		var ball = world.createBody(Shape.sphere(0.2), {x: 3, z: 5});
+		var inside = 0, left = 0;
+		for (f in 0...120) {
+			world.step(dt);
+			world.drainContacts(e -> if (e.involves(trigger.id) && e.other(trigger.id) == ball.id) {
+				if (e.begin) inside++ else left++;
+			});
+		}
+		check(inside == 1 && left == 1, 'sensor reports enter and exit of a falling ball ($inside/$left)');
+
+		// a fast ball crosses a thin sensor within one step of 3 collision steps: begin, then end
+		var gate = world.createBody(Shape.box(0.1, 1, 1), {motion: Static, x: 8, y: 8, z: 3, sensor: true});
+		var bullet = world.createBody(Shape.sphere(0.05), {x: 7.7, y: 8, z: 3, gravityFactor: 0, linearDamping: 0, allowSleeping: false});
+		bullet.setLinearVelocity(18, 0, 0);
+		var crossing = [];
+		world.step(3 / 60, 3);
+		world.drainContacts(e -> if (e.involves(gate.id)) crossing.push(e.begin ? "begin" : "end"));
+		check(crossing.join(",") == "begin,end", 'begin and end in one step stay in time order ($crossing)');
+		bullet.remove();
+
+		// reporting enabled while already touching: old contacts are ignored, the pair begins with its next one
+		var seamFloor = world.createBody(Shape.compound([
+			{shape: Shape.box(1, 1, 0.5, 1000, 0), x: -1, z: -0.5},
+			{shape: Shape.box(1, 1, 0.5, 1000, 0), x: 1, z: -0.5}
+		]), {motion: Static, y: 12, z: 5, friction: 0});
+		var slider = world.createBody(Shape.box(0.2, 0.2, 0.2), {x: -0.6, y: 12, z: 5.2, friction: 0, allowSleeping: false});
+		for (f in 0...30)
+			world.step(dt);
+		world.drainContacts(e -> {});
+		slider.setReportContacts(true);
+		var sliding = [];
+		for (f in 0...90) {
+			slider.setLinearVelocity(1, 0, slider.getLinearVelocity().z);
+			world.step(dt);
+			world.drainContacts(e -> if (e.involves(slider.id) && e.other(slider.id) == seamFloor.id) sliding.push(e.begin ? "begin" : "end"));
+		}
+		check(sliding.join(",") == "begin" && slider.getPosition().x > 0.3, 'enabling reports while touching gives no false end ($sliding)');
+		slider.remove();
+		seamFloor.remove();
+
+		// character inner body: seen by sensors and raycasts
+		var player = new Character(world, {x: -3, y: -6, z: 0.05, innerBodyLayer: 2});
+		var door = world.createBody(Shape.box(1, 0.2, 1), {motion: Static, x: -3, y: -4, z: 1, sensor: true});
+		var entered = false;
+		for (f in 0...90) {
+			player.update(dt, 0, 1.5, 0);
+			world.step(dt);
+			world.drainContacts(e -> if (e.begin && e.involves(door.id) && e.other(door.id) == player.body.id) entered = true);
+		}
+		check(player.body != null && player.body.characterOwned && player.body.valid, "character has an inner body");
+		check(entered, "a static sensor detects the character's inner body");
+		var ray = new RayHit();
+		check(world.raycast(player.x, player.y, 3, 0, 0, -4, ray) && ray.bodyId == player.body.id, "raycast hits the inner body");
+		check(world.raycast(player.x, player.y, 3, 0, 0, -4, ray, Layers.ALL, player.body) && ray.bodyId == floor.id, "raycast can ignore the inner body");
+		threw = false;
+		try
+			player.body.remove()
+		catch (e:Dynamic)
+			threw = true;
+		check(threw, "removing an inner body directly throws");
+		var bodiesWithPlayer = world.bodyCount;
+		player.destroy();
+		check(world.bodyCount == bodiesWithPlayer - 1 && player.body == null, "destroying the character removes its inner body");
+		var full = new World({threads: 0, maxBodies: 16}); // the smallest world
+		var pebble = Shape.sphere(0.1);
+		for (i in 0...16)
+			full.createBody(pebble, {x: i});
+		threw = false;
+		try
+			new Character(full, {innerBodyLayer: 1})
+		catch (e:Dynamic)
+			threw = true;
+		check(threw, "a character whose inner body does not fit throws");
+		full.destroy();
+
+		// temporary memory too small for a step: Jolt's allocations fall back to the heap instead of aborting
+		var tight = new World({threads: 2, tempAllocatorBytes: 64 * 1024});
+		tight.createBody(Shape.box(5, 5, 0.5, 1000, 0), {motion: Static, z: -0.5});
+		var smallBox = Shape.box(0.2, 0.2, 0.2);
+		var top:Body = null;
+		for (i in 0...100)
+			top = tight.createBody(smallBox, {x: (i % 5) * 0.5, y: Std.int(i / 5) % 5 * 0.5, z: 0.3 + Std.int(i / 25) * 0.5});
+		for (f in 0...60)
+			tight.step(dt);
+		check(top.getPosition().z < 1.7, 'a world with too little temporary memory keeps stepping (top crate z=${r(top.getPosition().z)})');
+		tight.destroy();
+
+		// compound shape
+		var chairShape = Shape.compound([
+			{shape: Shape.box(0.25, 0.25, 0.03, 500, 0.01), z: 0.45},
+			{shape: Shape.box(0.25, 0.03, 0.3, 500, 0.01), y: -0.22, z: 0.78},
+			{shape: Shape.box(0.03, 0.03, 0.21, 500, 0.01), x: 0.2, y: 0.2, z: 0.21},
+			{shape: Shape.box(0.03, 0.03, 0.21, 500, 0.01), x: -0.2, y: 0.2, z: 0.21},
+			{shape: Shape.box(0.03, 0.03, 0.21, 500, 0.01), x: 0.2, y: -0.2, z: 0.21},
+			{shape: Shape.box(0.03, 0.03, 0.21, 500, 0.01), x: -0.2, y: -0.2, z: 0.21}
+		]);
+		var bmin = new Vec3(), bmax = new Vec3();
+		chairShape.getBounds(bmin, bmax);
+		var com = chairShape.getCenterOfMass();
+		check(near(bmin.z + com.z, 0, 1e-3) && near(bmax.z + com.z, 1.08, 1e-3) && near(bmax.y + com.y, 0.25, 1e-3),
+			'compound bounds in body space (min z ${r(bmin.z + com.z, 3)}, max z ${r(bmax.z + com.z, 3)})');
+		var chair = world.createBody(chairShape, {x: 6, y: -6, z: 0.2});
+		for (f in 0...120)
+			world.step(dt);
+		var cp = chair.getPosition();
+		var cq = chair.getRotation();
+		check(near(cp.z, 0, 0.02) && near(Math.abs(cq.w), 1, 1e-3), 'compound chair stands on its legs (z=${r(cp.z, 3)})');
+
+		// mass override, gravity factor, damping
+		var heavy = world.createBody(Shape.sphere(0.2), {x: -8, y: 8, z: 3, mass: 10, gravityFactor: 0, linearDamping: 0});
+		heavy.addImpulse(0, 0, 10);
+		world.step(dt);
+		check(near(heavy.getLinearVelocity().z, 1, 1e-3), "10 kg body gains 1 m/s from a 10 Ns impulse without gravity");
+		var damped = world.createBody(Shape.sphere(0.2), {x: -6, y: 8, z: 3, gravityFactor: 0, linearDamping: 5});
+		damped.setLinearVelocity(1, 0, 0);
+		for (f in 0...60)
+			world.step(dt);
+		check(damped.getLinearVelocity().x < 0.02, 'linear damping slows the body (v=${r(damped.getLinearVelocity().x, 4)})');
+
+		// motion type switching (carrying a prop)
+		var prop = world.createBody(Shape.box(0.1, 0.1, 0.1), {x: 8, y: 8, z: 2});
+		prop.setMotionType(Kinematic);
+		for (f in 0...30)
+			world.step(dt);
+		check(prop.motionType == Kinematic && near(prop.getPosition().z, 2, 1e-4), "kinematic prop ignores gravity");
+		prop.setMotionType(Dynamic);
+		for (f in 0...30)
+			world.step(dt);
+		check(prop.motionType == Dynamic && prop.getPosition().z < 1.5, "dynamic again: the prop falls");
+		threw = false;
+		try
+			floor.setMotionType(Dynamic)
+		catch (e:Dynamic)
+			threw = true;
+		check(threw, "a static body cannot become dynamic");
+
+		// matrices: 90 degrees around Z at (1, 2, 3)
+		var q = Quat.fromAxisAngle(0, 0, 1, Math.PI / 2);
+		var turned = world.createBody(Shape.box(0.1, 0.1, 0.1), {motion: Kinematic, x: 1, y: 2, z: 3, qx: q.x, qy: q.y, qz: q.z, qw: q.w});
+		var ids = new hl.Bytes(4);
+		ids.setI32(0, turned.id);
+		var m = new hl.Bytes(48);
+		world.readMatrices(ids, 1, m);
+		var expect = [0., -1, 0, 1, 1, 0, 0, 2, 0, 0, 1, 3];
+		var ok = true;
+		for (i in 0...12)
+			if (!near(m.getF32(i * 4), expect[i], 1e-5))
+				ok = false;
+		check(ok, "readMatrices writes [R | t] rows");
+
+		// bodies of another world
+		var other = new World({threads: 0});
+		threw = false;
+		try
+			other.removeBody(quiet)
+		catch (e:Dynamic)
+			threw = true;
+		check(threw && quiet.valid, "removing a body through another world throws");
+		other.destroy();
+		world.destroy();
+	}
+
+	static function testGcDuringStep() {
+		Sys.println("7) GC on another thread during step, finalized characters");
+		var world = new World({maxBodies: 2048, threads: -1});
+		world.createBody(Shape.box(20, 20, 0.5, 1000, 0), {motion: Static, z: -0.5});
+		var shape = Shape.box(0.25, 0.25, 0.25);
+		for (i in 0...400)
+			world.createBody(shape, {x: (i % 20) * 0.6 - 6, y: Std.int(i / 20) * 0.6 - 6, z: 0.3 + (i % 3) * 0.6});
+		var running = true, collections = 0;
+		var lock = new sys.thread.Lock();
+		sys.thread.Thread.create(() -> {
+			while (running) {
+				var junk = [for (i in 0...2000) [i, i + 1]];
+				if (junk.length == 2000)
+					collections++;
+				hl.Gc.major();
+			}
+			lock.release();
+		});
+		var t0 = Timer.stamp();
+		for (f in 0...120) {
+			// characters with inner bodies dropped without destroy(): their finalizers run on the other
+			// thread, possibly while the world steps
+			new Character(world, {x: f * 0.01, z: 2, innerBodyLayer: 1});
+			world.step(1 / 60);
+		}
+		running = false;
+		lock.wait();
+		var bodiesBefore = world.bodyCount;
+		hl.Gc.major();
+		world.step(1 / 60);
+		Sys.println('  120 steps with ${collections} GC cycles on another thread in ${r(ms(t0), 1)}ms, bodies ${bodiesBefore} -> ${world.bodyCount}');
+		check(collections > 0, "the other thread collected while the world stepped");
+		check(world.bodyCount < 401 + 120, "finalized characters released their inner bodies");
+		world.destroy();
+	}
+
 	static function testDeterminism() {
 		Sys.println("5) determinism");
 		var a = boxBench(0, 200, 120, 42, false).checksum;
@@ -394,6 +650,8 @@ class Main {
 		testCharacter();
 		testShapesAndBodies();
 		testDeterminism();
+		testContactsAndFeatures();
+		testGcDuringStep();
 		Sys.println('${checks - failures}/$checks checks passed in ${r(ms(t0) / 1000, 1)}s');
 		if (failures > 0) {
 			Sys.println('FAILED: $failures check(s)');

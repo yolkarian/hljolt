@@ -1,0 +1,5 @@
+build/
+build-*/
+*.hdll
+*.hl
+test/bin/
